@@ -16,7 +16,8 @@
     "db:generate": "drizzle-kit generate",
     "db:import": "tsx scripts/import-snapshot.ts",
     "db:verify": "tsx scripts/verify-import.ts",
-    "staff:bootstrap": "tsx scripts/bootstrap-admin.ts"
+    "staff:bootstrap": "tsx scripts/bootstrap-admin.ts",
+    "vendor:assets": "tsx scripts/vendor-assets.ts"
   },
   "dependencies": {
     "bcryptjs": "^3.0.3",
@@ -28,6 +29,8 @@
     "zod": "^4.6.7"
   },
   "devDependencies": {
+    "@fontsource/oswald": "^5.3.1",
+    "@fortawesome/fontawesome-free": "^6.7.2",
     "@types/better-sqlite3": "^9.6.0",
     "@types/node": "^26.6.12",
     "@types/react": "^19.3.4",
