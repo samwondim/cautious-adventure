@@ -121,8 +121,17 @@ export const legacyPaymentReceipt = z.strictObject({
   kept_grand_total: decimal.nullable(),
 });
 
-/** Columns of `requests` are unknown (0 rows in the export); accept only an empty table. */
-const legacyRequests = z.array(z.unknown()).max(0, 'requests had rows; their columns are unknown, update the importer');
+/**
+ * The legacy `requests` table had 0 rows in the export, so its real columns are unknown. The rows this
+ * app writes into its own backups use the columns the cashier page reads plus the two timestamps.
+ */
+export const legacyRequest = z.strictObject({
+  id,
+  type: z.string(),
+  table_no: z.string(),
+  created_at: datetime,
+  cleared_at: datetime.nullable(),
+});
 
 export const legacySnapshot = z.strictObject({
   generated_at: z.string(),
@@ -130,7 +139,7 @@ export const legacySnapshot = z.strictObject({
     orders: z.array(legacyOrder),
     order_items: z.array(legacyOrderItem),
     menu_items: z.array(legacyMenuItem),
-    requests: legacyRequests,
+    requests: z.array(legacyRequest),
     settings: z.array(legacySetting),
     kds_log: z.array(legacyKdsLog),
     payment_receipts: z.array(legacyPaymentReceipt),
@@ -139,6 +148,12 @@ export const legacySnapshot = z.strictObject({
 
 export type LegacySnapshot = z.infer<typeof legacySnapshot>;
 export type LegacyOrder = z.infer<typeof legacyOrder>;
+export type LegacyOrderItem = z.infer<typeof legacyOrderItem>;
+export type LegacyMenuItem = z.infer<typeof legacyMenuItem>;
+export type LegacyKdsLog = z.infer<typeof legacyKdsLog>;
+export type LegacyPaymentReceipt = z.infer<typeof legacyPaymentReceipt>;
+export type LegacyRequest = z.infer<typeof legacyRequest>;
+export type LegacySetting = z.infer<typeof legacySetting>;
 
 export function loadSnapshot(file: string): LegacySnapshot {
   const raw: unknown = JSON.parse(readFileSync(file, 'utf8'));

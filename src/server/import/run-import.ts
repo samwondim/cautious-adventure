@@ -19,6 +19,8 @@ export interface ImportOptions {
   outFile: string;
   storageDir: string;
   /** Runs against the finished temporary database and receipts folder; throw to abort the import. */
+  /** `throw` (default): one staff ID under two names stops the import. `latest`: use the name on the highest order, for restoring a backup taken after an account was renamed. */
+  nameConflict?: 'throw' | 'latest';
   beforeCommit?: (db: Db, receiptsDir: string) => void;
 }
 
@@ -54,7 +56,7 @@ export function runImport(opts: ImportOptions): ImportReport {
   if (missing.length) throw new Error(`${missing.length} receipt files are missing, e.g. ${missing.slice(0, 3).join(', ')}`);
   const extraReceiptFiles = [...onDisk].filter((f) => !expected.has(f)).sort();
 
-  const staffRows = rebuildStaff(collectSightings(snapshot));
+  const staffRows = rebuildStaff(collectSightings(snapshot), undefined, opts.nameConflict);
   const menuItemsWithLostPhotos = t.menu_items
     .filter((m) => m.image !== null)
     .map((m) => ({ id: m.id, name: m.name, image: m.image! }));
@@ -78,7 +80,7 @@ export function runImport(opts: ImportOptions): ImportReport {
         tx.insert(s.staff).values(c.map((r) => ({ id: r.id, name: r.name, role: r.role, active: false, pinHash: null }))).run(),
       );
 
-      tx.insert(s.menuCategories).values(orderCategories(t.menu_items.map((m) => m.category))).run();
+      insertChunked(orderCategories(t.menu_items.map((m) => m.category)), (c) => tx.insert(s.menuCategories).values(c).run()); // a backup with no menu is valid
 
       insertChunked(t.menu_items, (c) =>
         tx
@@ -221,6 +223,13 @@ export function runImport(opts: ImportOptions): ImportReport {
           .run(),
       );
 
+      insertChunked(t.requests, (c) =>
+        tx
+          .insert(s.requests)
+          .values(c.map((r) => ({ id: r.id, type: r.type, tableNo: r.table_no, createdAt: addisToUtc(r.created_at), clearedAt: addisToUtcOrNull(r.cleared_at) })))
+          .run(),
+      );
+
       const legacyKeys = new Set(t.settings.map((x) => x.setting_key));
       const settingRows = [
         ...t.settings.map((x) => ({ key: x.setting_key, value: x.setting_value })),
@@ -265,6 +274,7 @@ export function runImport(opts: ImportOptions): ImportReport {
       orders: t.orders.length,
       order_items: t.order_items.length,
       kds_log: t.kds_log.length,
+      requests: t.requests.length,
       payment_receipts: t.payment_receipts.length,
       settings_legacy: t.settings.length,
     },

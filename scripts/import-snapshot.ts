@@ -1,5 +1,8 @@
 /**
- * Usage: npm run db:import -- <snapshot.json> <receipts-folder> [--out data/origin.db] [--storage storage]
+ * Usage: npm run db:import -- <snapshot.json> <receipts-folder> [--out data/origin.db] [--storage storage] [--allow-renamed-staff]
+ *
+ * Restoring one of this app's own backups: add --allow-renamed-staff, which accepts a staff ID that appears
+ * under two names (an account renamed since old orders) and uses the most recent name.
  *
  * Builds a new database from a legacy snapshot and copies the receipt photos.
  * Refuses to overwrite an existing database or receipts folder. Verification
@@ -18,6 +21,7 @@ const { values, positionals } = parseArgs({
     out: { type: 'string', default: 'data/origin.db' },
     storage: { type: 'string', default: 'storage' },
     fixtures: { type: 'string', default: 'data/fixtures' },
+    'allow-renamed-staff': { type: 'boolean', default: false },
   },
 });
 
@@ -46,6 +50,7 @@ const report = runImport({
   receiptsDir,
   outFile: values.out,
   storageDir: values.storage,
+  nameConflict: values['allow-renamed-staff'] ? 'latest' : 'throw',
   beforeCommit: (db, tmpReceipts) => {
     console.log('Verifying ...');
     verified = verifyImport(snapshot, db, tmpReceipts);

@@ -40,11 +40,16 @@ export function collectSightings(snapshot: LegacySnapshot): Sighting[] {
   return out;
 }
 
-export function rebuildStaff(sightings: Sighting[], kitchenNames: readonly string[] = KITCHEN_ACCOUNT_NAMES): RebuiltStaff[] {
-  const byId = new Map<number, { names: Set<string>; seenAs: Set<string> }>();
+export function rebuildStaff(
+  sightings: Sighting[],
+  kitchenNames: readonly string[] = KITCHEN_ACCOUNT_NAMES,
+  nameConflict: 'throw' | 'latest' = 'throw',
+): RebuiltStaff[] {
+  const byId = new Map<number, { names: Set<string>; seenAs: Set<string>; latest: string }>();
   for (const s of sightings) {
-    const entry = byId.get(s.id) ?? { names: new Set(), seenAs: new Set() };
+    const entry = byId.get(s.id) ?? { names: new Set(), seenAs: new Set(), latest: s.name };
     entry.names.add(s.name);
+    entry.latest = s.name; // sightings arrive in order-id order, so the last one is the most recent
     entry.seenAs.add(s.as);
     byId.set(s.id, entry);
   }
@@ -53,10 +58,10 @@ export function rebuildStaff(sightings: Sighting[], kitchenNames: readonly strin
   const result: RebuiltStaff[] = [];
   for (const id of [...byId.keys()].sort((a, b) => a - b)) {
     const entry = byId.get(id)!;
-    if (entry.names.size !== 1) {
+    if (entry.names.size !== 1 && nameConflict === 'throw') {
       throw new Error(`Staff ID ${id} appears under several names (${[...entry.names].join(', ')}); decide which is right before importing`);
     }
-    const legacyName = [...entry.names][0]!;
+    const legacyName = nameConflict === 'latest' ? entry.latest : [...entry.names][0]!;
     const name = taken.has(legacyName.toLowerCase()) ? `${legacyName} (${id})` : legacyName;
     taken.add(name.toLowerCase());
     result.push({

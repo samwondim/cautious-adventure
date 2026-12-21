@@ -67,3 +67,35 @@ export function flag(value: number): boolean {
 export function unixToUtc(seconds: number): string {
   return new Date(seconds * 1000).toISOString();
 }
+
+// ---- Reverse conversions, used by the backup export (src/server/domain/backup-format.ts) ----
+
+/** 71000 -> "710.00". Exact (integer arithmetic), the inverse of `decimalToCents`. */
+export function centsToDecimal(cents: number): string {
+  if (!Number.isSafeInteger(cents)) throw new Error(`Not an integer amount of cents: ${cents}`);
+  const abs = Math.abs(cents);
+  return `${cents < 0 ? '-' : ''}${Math.floor(abs / 100)}.${String(abs % 100).padStart(2, '0')}`;
+}
+
+export function centsToDecimalOrNull(cents: number | null): string | null {
+  return cents === null ? null : centsToDecimal(cents);
+}
+
+/** UTC ISO "2026-09-10T13:06:13.000Z" -> legacy local Addis time "2026-09-10 16:06:13". The inverse of `addisToUtc`. */
+export function utcToAddis(iso: string): string {
+  const ms = Date.parse(iso);
+  if (Number.isNaN(ms)) throw new Error(`Not an ISO datetime: ${JSON.stringify(iso)}`);
+  return new Date(ms + ADDIS_OFFSET_MINUTES * 60_000).toISOString().slice(0, 19).replace('T', ' ');
+}
+
+export function utcToAddisOrNull(iso: string | null): string | null {
+  return iso === null ? null : utcToAddis(iso);
+}
+
+/** Boolean -> the legacy 0/1 flag. The inverse of `flag`. */
+export const toFlag = (value: boolean): 0 | 1 => (value ? 1 : 0);
+
+/** An instant as the legacy `generated_at`: `2026-12-18T11:00:32+03:00`. */
+export function legacyGeneratedAt(now: Date): string {
+  return `${new Date(now.getTime() + ADDIS_OFFSET_MINUTES * 60_000).toISOString().slice(0, 19)}+03:00`;
+}
