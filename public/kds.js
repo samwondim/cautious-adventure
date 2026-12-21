@@ -203,7 +203,7 @@ const data = await api('api/kds_ready.php', { order_item_id: itemId, ready: make
 inFlight--;
 if (!data.ok) {
 if (data.error === 'not_authenticated') { showLogin(); return; }
-toast(data.error === 'order_not_editable' ? 'That order was already closed by the cashier.' : 'Could not save - check the connection and tap again.');
+toast(({ order_not_editable: 'That order was already closed by the cashier.', not_a_kitchen_item: 'That item does not go to the kitchen.', not_allowed: 'This account cannot mark items ready.', too_many_attempts: 'Too many requests. Wait a moment and tap again.' })[data.error] || 'Could not save - check the connection and tap again.');
 lastRenderKey = ''; fetchOrders();
 return;
 }

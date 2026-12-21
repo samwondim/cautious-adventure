@@ -1,4 +1,4 @@
-import { existsSync, readFileSync } from 'node:fs';
+import { existsSync, readdirSync, readFileSync } from 'node:fs';
 import path from 'node:path';
 import { describe, expect, it } from 'vitest';
 import nextConfig from '../../next.config';
@@ -48,6 +48,50 @@ describe('legacy cashier and kitchen pages', () => {
     const recall = js.slice(js.indexOf('window.recallOrder'));
     expect(recall).toContain("{ order_id: orderId, ready: false }");
     expect(recall.slice(0, recall.indexOf('closeRecent()'))).not.toMatch(/for \(const i of o\.items\)/);
+  });
+});
+
+describe('error messages on the cashier page', () => {
+  /**
+   * Codes only the admin and backup pages can receive (staff management, master reset, backups).
+   * Those pages are rebuilt in phase 6 and bring their own messages. Add such codes here, not to cashier.js.
+   */
+  const OTHER_PAGES_ONLY = ['cannot_delete_admin', 'cannot_edit_self', 'invalid_role', 'name_in_use', 'name_required', 'pin_required'];
+
+  const serverCodes = (): string[] => {
+    const codes = new Set<string>();
+    const walk = (dir: string) => {
+      for (const entry of readdirSync(dir, { withFileTypes: true })) {
+        const full = path.join(dir, entry.name);
+        if (entry.isDirectory()) walk(full);
+        else if (entry.name.endsWith('.ts')) {
+          const src = readFileSync(full, 'utf8');
+          for (const m of src.matchAll(/(?:DomainError|jsonError)\('([a-z_]+)'|error: '([a-z_]+)'/g)) codes.add((m[1] ?? m[2])!);
+        }
+      }
+    };
+    walk(path.join(process.cwd(), 'src/server'));
+    return [...codes].sort();
+  };
+
+  it('finds the server error codes it checks', () => {
+    expect(serverCodes()).toEqual(expect.arrayContaining(['payment_mismatch', 'table_in_use', 'not_authenticated']));
+  });
+
+  it('has a friendly message for every error code the server can send it', () => {
+    const page = read('cashier.js');
+    const map = page.slice(page.indexOf('const USER_FRIENDLY_ERRORS = {'), page.indexOf('};', page.indexOf('const USER_FRIENDLY_ERRORS = {')));
+    const handledElsewhere = ['invalid_login', 'username_and_pin_required']; // the login form has its own messages
+    const missing = serverCodes().filter((code) => !OTHER_PAGES_ONLY.includes(code) && !handledElsewhere.includes(code) && !map.includes(`${code}:`));
+    expect(missing).toEqual([]);
+    for (const code of handledElsewhere) expect(page).toContain(code);
+  });
+
+  it('checks the CSV date range before leaving the page', () => {
+    const page = read('cashier.js');
+    const download = page.slice(page.indexOf('window.downloadReport'), page.indexOf('window.viewFullReport'));
+    expect(download).toContain('range_too_long');
+    expect(download.indexOf('range_too_long')).toBeLessThan(download.indexOf('window.location.href'));
   });
 });
 

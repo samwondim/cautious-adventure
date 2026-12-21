@@ -110,9 +110,24 @@ upload_failed: 'The photo could not be uploaded. Please try again.',
 image_required: 'No photo was received. Please try again.',
 image_too_large: 'That photo is too large. Try again.',
 bad_image_type: 'The photo must be a JPG, PNG or WEBP image.',
-upload_dir_unwritable: 'The server cannot save receipt photos (private_receipts folder is not writable).',
+upload_dir_unwritable: 'The server cannot save photos right now. Please tell the admin.',
 tip_waiter_required: 'You entered a tip - please write the waiter\'s name who received it.',
 db_connection_failed: 'Could not reach the database. Please tell the admin and try again.',
+invalid_request: 'Something in that request was not right. Refresh the page and try again.',
+invalid_item: 'One of those items is no longer on the menu or is out of stock. Refresh the page and try again.',
+table_required: 'Write the table number or name first.',
+invalid_quantity: 'The quantity must be a whole number from 1 to 99, and lower than before when reducing.',
+invalid_payment_method: 'Choose one or two of the payment methods shown.',
+invalid_amount: 'The amounts and the tip must be numbers of 0 or more.',
+payment_mismatch: 'The two payment amounts must add up to the total to collect.',
+not_a_kitchen_item: 'That item does not go to the kitchen.',
+not_found: 'That item could not be found. It may have been removed - refresh the page.',
+bad_color: 'Pick a colour from the list.',
+missing_fields: 'Please fill in the name and a price (0 is allowed for a free item).',
+bad_dates: 'Choose a valid start and end date.',
+range_too_long: 'Choose a date range of at most 366 days.',
+bad_origin: 'This request came from an unexpected page. Open the cashier page again and retry.',
+method_not_allowed: 'That action is not available. Refresh the page and try again.',
 server_error: 'Something went wrong on the server. Please try again.'
 };
 function friendlyError(data, res) {
@@ -459,7 +474,7 @@ const msgs = {
 image_required: 'Please choose a photo for this item.',
 image_too_large: 'That photo is too large (max 8 MB).',
 bad_image_type: 'Photo must be a JPG, PNG, WEBP or GIF image.',
-upload_dir_unwritable: 'Server cannot save photos (uploads/menu folder is not writable).',
+upload_dir_unwritable: 'The server cannot save photos right now. Please tell the admin.',
 upload_failed: 'Photo upload failed. Try again.',
 missing_fields: 'Please fill in the name and a price (0 is allowed for a free item).',
 network_error: 'Network error - could not reach the server.'
@@ -1092,6 +1107,9 @@ return { start, end };
 }
 window.downloadReport = () => {
 const { start, end } = reportRange();
+// The export opens as a file download, so a refused range would show raw JSON: check it here first.
+if (!start) { alert(USER_FRIENDLY_ERRORS.bad_dates); return; }
+if ((Date.parse(end) - Date.parse(start)) / 86400000 + 1 > 366) { alert(USER_FRIENDLY_ERRORS.range_too_long); return; }
 window.location.href = 'api/export_csv.php?start=' + encodeURIComponent(start) + '&end=' + encodeURIComponent(end);
 };
 window.viewFullReport = () => {
