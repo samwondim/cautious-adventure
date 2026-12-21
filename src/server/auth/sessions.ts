@@ -14,6 +14,8 @@ import type { AppContext } from '../context';
 export const SESSION_COOKIE = 'origin_session';
 export const DEFAULT_IDLE_SECONDS = 300;
 export const KITCHEN_IDLE_SECONDS = 12 * 60 * 60;
+/** A session's `last_seen_at` is written at most this often (PORT_PLAN.md section 14.4). */
+export const ACTIVITY_WRITE_INTERVAL_MS = 30_000;
 
 const TOKEN_PATTERN = /^[A-Za-z0-9_-]{43}$/;
 
@@ -96,9 +98,15 @@ export interface Authenticated {
 }
 
 /**
- * Resolve the request's session. Refreshes `sessions.last_seen_at` and
- * `staff.last_active_at`. Returns null for no cookie, an unknown token, an
- * expired session, or an inactive or deleted account (their session is removed).
+ * Resolve the request's session. Returns null for no cookie, an unknown token,
+ * an expired session, or an inactive or deleted account (their session is removed).
+ *
+ * A cashier screen polls several endpoints every few seconds, so refreshing
+ * `sessions.last_seen_at` and `staff.last_active_at` on every call would mean
+ * about two writes a second per screen. They are refreshed only when the stored
+ * time is at least 30 seconds old (or a tenth of the idle limit, if that is
+ * shorter). The idle check compares against the stored time, so a session can
+ * lapse up to that interval earlier than the exact idle limit, never later.
  */
 export function authenticate(app: AppContext, req: Request): Authenticated | null {
   const token = readSessionToken(req);
@@ -128,14 +136,17 @@ export function authenticate(app: AppContext, req: Request): Authenticated | nul
     return null;
   }
 
-  const stamp = now.toISOString();
-  db.transaction((tx) => {
-    tx.update(sessions)
-      .set({ lastSeenAt: stamp, expiresAt: new Date(now.getTime() + idleMs).toISOString() })
-      .where(eq(sessions.id, id))
-      .run();
-    tx.update(staff).set({ lastActiveAt: stamp }).where(eq(staff.id, row.staffId)).run();
-  });
+  const sinceWrite = now.getTime() - Date.parse(row.lastSeenAt);
+  if (sinceWrite < 0 || sinceWrite >= Math.min(ACTIVITY_WRITE_INTERVAL_MS, idleMs / 10)) {
+    const stamp = now.toISOString();
+    db.transaction((tx) => {
+      tx.update(sessions)
+        .set({ lastSeenAt: stamp, expiresAt: new Date(now.getTime() + idleMs).toISOString() })
+        .where(eq(sessions.id, id))
+        .run();
+      tx.update(staff).set({ lastActiveAt: stamp }).where(eq(staff.id, row.staffId)).run();
+    });
+  }
   return { staff: { id: row.staffId, name: row.name, role: row.role }, sessionId: id };
 }
 
