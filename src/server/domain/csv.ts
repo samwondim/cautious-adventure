@@ -1,11 +1,11 @@
 /** CSV export of completed orders for a range of Addis days (`export_csv`). */
-import { and, asc, gte, inArray, lt, eq } from 'drizzle-orm';
-import { orderItems, orders } from '../../db/schema';
+import { asc, inArray } from 'drizzle-orm';
+import { orderItems } from '../../db/schema';
 import type { AppContext } from '../context';
-import { DomainError } from './errors';
-import { addisDateTime, addisDayStart, DAY_LENGTH_MS } from './time';
+import { completedOrdersInRange, MAX_RANGE_DAYS, parseDayRange } from './reports/range';
+import { addisDateTime } from './time';
 
-export const MAX_EXPORT_DAYS = 366;
+export const MAX_EXPORT_DAYS = MAX_RANGE_DAYS;
 
 const FORMULA_START = /^[=+\-@\t\r]/;
 
@@ -30,19 +30,8 @@ export interface CsvExport {
 
 /** Completed orders whose completion falls on the Addis days `start` to `end` (both included), oldest first. */
 export function exportOrdersCsv(app: AppContext, start: string, end: string): CsvExport {
-  const from = addisDayStart(start);
-  const to = addisDayStart(end);
-  if (!from || !to || to < from) throw new DomainError('bad_dates');
-  const days = Math.round((to.getTime() - from.getTime()) / DAY_LENGTH_MS) + 1;
-  if (days > MAX_EXPORT_DAYS) throw new DomainError('range_too_long');
-  const until = new Date(to.getTime() + DAY_LENGTH_MS);
-
-  const rows = app.db
-    .select()
-    .from(orders)
-    .where(and(eq(orders.status, 'completed'), gte(orders.completedAt, from.toISOString()), lt(orders.completedAt, until.toISOString())))
-    .orderBy(asc(orders.completedAt), asc(orders.id))
-    .all();
+  const range = parseDayRange(start, end);
+  const rows = completedOrdersInRange(app.db, range);
 
   const itemsByOrder = new Map<number, string[]>();
   for (let i = 0; i < rows.length; i += 500) {

@@ -15,8 +15,11 @@ const nextConfig: NextConfig = {
       { source: '/api/:name.php', destination: '/api/legacy/:name' },
       // The backup page links to this one, which sits outside `api/`.
       { source: '/backup_download.php', destination: '/api/legacy/backup_download' },
-      // The cashier page links to these pages. They return in phase 6; until then they show a placeholder.
-      ...['report', 'kds_report', 'receipts_report', 'admin', 'backup'].map((page) => ({
+      // The legacy report, admin and backup URLs, kept working for the links in cashier.js and old bookmarks.
+      // Next passes the query string (`?start=&end=&view=`) on to the destination.
+      { source: '/report.html', destination: '/reports/daily' },
+      // Still being rebuilt: these show a placeholder until their page is built.
+      ...['kds_report', 'receipts_report', 'admin', 'backup'].map((page) => ({
         source: `/${page}.html`,
         destination: '/coming-soon',
       })),
