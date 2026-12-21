@@ -1,6 +1,6 @@
 # Phase 6 plan: server-rendered pages with shadcn/ui
 
-Status: **draft, 2026-12-21.** This will move into `PORT_PLAN.md` (as section 18) once the phase 5 work, which is editing that file now, is merged. It follows the hybrid choice (section 15, option C).
+Status: **planned, decisions answered 2026-12-21** (Playwright still open). This will move into `PORT_PLAN.md` (as section 18) once the phase 5 work, which is editing that file now, is merged. It follows the hybrid choice (section 15, option C).
 
 ## 1. What phase 6 must deliver
 
@@ -42,7 +42,7 @@ Every `(staff)` layout and page calls it; data functions take the resulting `Vie
 - `/menu` shows the table label from that cookie ("Origin | Table 12"), else "Origin | Standby".
 - `/scan` uses `html5-qrcode` from npm (A12), only accepts URLs on this site's own host with `/t`, never navigates elsewhere.
 - Admin gets a "rotate scan key" action and a printable QR sheet for all tables on `/admin/qr` (needed for go-live, phase 9).
-- Whether the menu itself requires a scan is a decision (section 6).
+- `/menu` is open to anyone; the scan only labels the table and enables the guest buttons (section 6).
 
 **Theme.** Tailwind v4 with the `@tailwindcss/turbopack` loader (the Next 16 way), shadcn/ui components copied into `src/components/ui/`, CSS variables seeded from the legacy palette (`--brand-tan` #c5b395 as primary, `--danger` #d9534f as destructive, `--ready-green` #2ecc71 as success, #111 dark card). Oswald for headings through `next/font/local` from the already-installed `@fontsource/oswald`. Dark and light, remembered in a cookie so the server renders the right theme with no flash (the legacy pages used `localStorage` key `originReportTheme`; we read it once and migrate). Icons: `lucide-react` (shadcn default) on new pages; Font Awesome stays for legacy pages.
 
@@ -68,7 +68,7 @@ These definitions are inferred and are checked against the per-day fixtures (`da
 4. **Receipts report** with thumbnails through `receipt_image`.
 5. **Staff and access** with all `staff_manage` actions and login monitor.
 6. **Backups page** on top of phase 5's `listBackups` and download.
-7. **Public menu, QR gate, QR sheet.**
+7. **Public menu, QR gate, guest buttons, QR sheet.**
 8. `PORT_PLAN.md` update, then a browser pass of every page in both themes, as admin, cashier, waitress (refused) and kitchen (redirected), on the data copy, desktop and tablet widths.
 
 Each step ships with its tests and passes `tsc`, `eslint`, `vitest` and `next build` on its own.
@@ -79,13 +79,18 @@ Each step ships with its tests and passes `tsc`, `eslint`, `vitest` and `next bu
 - **Fixtures:** report totals equal `daily-totals.json` for 10+ days. Runs only when the local real-data copy exists (it is gitignored), skipped with a visible note otherwise.
 - **Access:** every page and action as each role, with no session, and with an expired session.
 - **Actions:** every Server Action's role check, validation and legacy error codes; destructive actions need confirmation in the UI.
-- **QR gate:** right key, wrong key, missing table, foreign URL in the QR, cookie expiry, key rotation invalidates old cookies.
+- **QR gate and guest buttons:** right key, wrong key, missing table, foreign URL in the QR, cookie expiry, key rotation invalidates old cookies; buttons refused without a table cookie, one open request per table and type, cooldown, per-IP limit.
 - **Pages:** `next build` plus a server-rendered HTML smoke test for each route (status, key figures present). No browser automation unless Playwright is approved (section 6).
 
-## 6. Decisions needed from you
+## 6. Decisions
 
-1. **Installs.** Phase 6 needs new npm packages: `tailwindcss`, `@tailwindcss/turbopack`, `tw-animate-css`, `radix-ui`, `class-variance-authority`, `clsx`, `tailwind-merge`, `lucide-react`, `sonner`, `html5-qrcode`. The shadcn CLI also downloads component source from ui.shadcn.com. OK to install?
-2. **Menu access.** Legacy: the menu could only be opened by scanning a table QR. Keep that, or make `/menu` open to anyone (QR then only sets the table label)?
-3. **Guest buttons.** The `requests` table and the cashier's request pills ("The Bill" …) suggest guests could call a waiter or ask for the bill from the menu, but the snapshot has no requests and no page code for it. Add "Call waiter" and "Ask for the bill" to the table menu, or leave it out?
-4. **Receipt photo retention.** The legacy receipts page says photos "delete themselves N hours after they are taken" (a `receipts_last_purge` setting exists; the hours value is not in the data, and receipts from 3 days back survived). Keep them forever, or purge after a set time?
-5. **Playwright** (about 150 MB browser download) for automated page tests, or keep to server-side tests plus my manual browser pass?
+Answered 2026-12-21:
+
+1. **Installs: yes.** `tailwindcss`, `@tailwindcss/turbopack`, `tw-animate-css`, `radix-ui`, `class-variance-authority`, `clsx`, `tailwind-merge`, `lucide-react`, `sonner`, `html5-qrcode`, and shadcn component source from ui.shadcn.com.
+2. **Menu access: open to anyone.** `/menu` needs no scan. Scanning a table QR only sets the table label (and unlocks the guest buttons below). `/scan` stays for guests whose camera app cannot open the QR link.
+3. **Guest buttons: add both.** "Call waiter" and "Ask for the bill" appear on `/menu` only with a valid `origin_table` cookie. They insert a `requests` row (`type` "Call Waiter" or "The Bill", the table label), which the cashier screen already shows as pills. Abuse limits: at most one open request per table and type (a repeat tap answers "already sent"), a 60-second cooldown per table, and a per-IP limit through the existing lockout counter. The cookie is signed, so a table label cannot be forged without the scan key. Rotating the scan key ends every table session.
+4. **Receipt photos: keep forever.** No purge job; the "delete themselves" line is dropped from the receipts page. The `receipts_last_purge` setting is left unused. Disk use is shown on the backups page.
+
+Still open:
+
+5. **Playwright** (about 150 MB browser download) for automated page tests, or server-side tests plus a manual browser pass? Default until decided: no Playwright.
