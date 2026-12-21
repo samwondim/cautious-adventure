@@ -21,6 +21,8 @@ import { manual_order } from './manual_order';
 import { update_order } from './update_order';
 import { delete_order } from './delete_order';
 import { complete_order } from './complete_order';
+import { receipt_upload } from './receipt_upload';
+import { receipt_submit } from './receipt_submit';
 import type { LegacyEndpoint, LegacyMethod } from './types';
 
 export const endpoints: Readonly<Record<string, LegacyEndpoint>> = {
@@ -39,6 +41,8 @@ export const endpoints: Readonly<Record<string, LegacyEndpoint>> = {
   update_order,
   delete_order,
   complete_order,
+  receipt_upload,
+  receipt_submit,
 };
 
 export async function dispatchLegacy(app: AppContext, req: Request, name: string): Promise<Response> {
