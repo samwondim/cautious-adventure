@@ -51,6 +51,24 @@ describe('legacy cashier and kitchen pages', () => {
   });
 });
 
+describe('a session started elsewhere opens the legacy screens', () => {
+  it('the cashier screen asks whoami on load and sends the kitchen account to its own screen', () => {
+    const page = read('cashier.js');
+    const resume = page.slice(page.indexOf('(async function resumeSession()'));
+    expect(resume).toContain("apiGet('api/whoami.php')");
+    expect(resume).toContain("location.replace('kds.html')");
+    expect(resume.indexOf('enterApp(data)')).toBeGreaterThan(-1);
+  });
+
+  it('the kitchen screen shows the signed-in name and keeps waitresses at its login', () => {
+    const boot = read('kds.js').slice(read('kds.js').indexOf('(async function boot()'));
+    expect(boot).toContain("api('api/whoami.php')");
+    expect(boot).toContain("data.role !== 'waitress'");
+    expect(boot).toContain('data.name');
+    expect(boot).not.toContain("'staff'");
+  });
+});
+
 describe('error messages on the cashier page', () => {
   /**
    * Codes only the staff pages (staff management) and the public menu (guest requests) can receive.

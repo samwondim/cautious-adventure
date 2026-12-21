@@ -61,7 +61,7 @@ describe('kitchen role', () => {
     expect(await outcome('kds_quick_remove', 'kitchen', ['admin'])).toMatchObject({ ok: false, body: { error: 'not_allowed' } });
   });
 
-  it('the allowlist is exactly login, logout, kds_orders, kds_ready, kds_recent', () => {
-    expect([...KITCHEN_ENDPOINTS].sort()).toEqual(['kds_orders', 'kds_ready', 'kds_recent', 'login', 'logout']);
+  it('the allowlist is exactly login, logout, whoami, kds_orders, kds_ready, kds_recent', () => {
+    expect([...KITCHEN_ENDPOINTS].sort()).toEqual(['kds_orders', 'kds_ready', 'kds_recent', 'login', 'logout', 'whoami']);
   });
 });

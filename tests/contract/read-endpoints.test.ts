@@ -29,6 +29,13 @@ afterEach(() => app.cleanup());
 const everyone = ['admin', 'cashier', 'netsi'] as const;
 
 describe('authentication and roles', () => {
+  it('whoami names the signed-in person and role for every role, and refuses no session', async () => {
+    expect((await get('whoami', 'admin')).body).toEqual({ ok: true, role: 'admin', name: 'admin' });
+    expect((await get('whoami', 'netsi')).body).toEqual({ ok: true, role: 'waitress', name: 'netsi' });
+    expect((await get('whoami', 'kitchen')).body).toEqual({ ok: true, role: 'kitchen', name: 'kitchen' });
+    expect(await get('whoami', null)).toMatchObject({ status: 401, body: { ok: false, error: 'not_authenticated' } });
+  });
+
   it.each(['get_menu', 'get_orders', 'get_completed', 'get_requests', 'get_waiters', 'kds_orders', 'kds_recent', 'receipt_image'])(
     '%s needs a session',
     async (name) => {

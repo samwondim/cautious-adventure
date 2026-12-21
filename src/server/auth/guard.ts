@@ -12,7 +12,7 @@ import { clearedSessionCookie, authenticate, readSessionToken, type SessionStaff
 import { jsonError } from './http';
 
 /** The only endpoints a `kitchen` account may use, whatever roles an endpoint lists. */
-export const KITCHEN_ENDPOINTS: ReadonlySet<string> = new Set(['login', 'logout', 'kds_orders', 'kds_ready', 'kds_recent']);
+export const KITCHEN_ENDPOINTS: ReadonlySet<string> = new Set(['login', 'logout', 'whoami', 'kds_orders', 'kds_ready', 'kds_recent']);
 
 export const ALL_ROLES: readonly StaffRole[] = ['admin', 'cashier', 'waitress', 'kitchen'];
 

@@ -183,6 +183,17 @@ try {
 const res = await fetch('api/login.php', { method: 'POST', headers: {'Content-Type':'application/json'}, body: JSON.stringify({ username, pin }) });
 const data = await res.json();
 if (data.ok) {
+enterApp(data);
+} else {
+errBox.textContent = ({ too_many_attempts: 'Too many wrong attempts. Please wait a few minutes.',
+username_and_pin_required: 'Enter your username and PIN',
+invalid_login: 'Incorrect username or PIN' }[data.error]) || ('Server problem (' + (data.error || res.status) + ') - the database may need updating');
+document.getElementById('pass-input').value = '';
+}
+} catch (e) { errBox.textContent = 'Connection error'; }
+};
+// Signed-in setup, shared by the login form and by resuming a session that already exists.
+function enterApp(data) {
 staffLoggedIn = true;
 isSuperAdmin = data.role === 'admin';
 userRole = data.role;
@@ -195,14 +206,14 @@ document.getElementById('pass-input').value = '';
 document.getElementById('main-app').style.display = 'flex';
 document.getElementById('staff-name-tag').textContent = data.name + ' (' + (isSuperAdmin ? 'SUPER ADMIN' : (userRole === 'waitress' ? 'WAITRESS - MY ORDERS' : 'CASHIER')) + ')';
 if (!pollingStarted) { pollingStarted = true; startPolling(); } else { fetchMenu(); fetchOrders(); fetchRequests(); fetchWaiters(); fetchCompleted(); }
-} else {
-errBox.textContent = ({ too_many_attempts: 'Too many wrong attempts. Please wait a few minutes.',
-username_and_pin_required: 'Enter your username and PIN',
-invalid_login: 'Incorrect username or PIN' }[data.error]) || ('Server problem (' + (data.error || res.status) + ') - the database may need updating');
-document.getElementById('pass-input').value = '';
 }
-} catch (e) { errBox.textContent = 'Connection error'; }
-};
+// A session started on /login or another screen opens this page without a second sign-in.
+(async function resumeSession() {
+const data = await apiGet('api/whoami.php');
+if (!data.ok) return;
+if (data.role === 'kitchen') { location.replace('kds.html'); return; }
+enterApp(data);
+})();
 window.doLogout = async () => {
 try { await fetch('api/logout.php', { method: 'POST' }); } catch (e) { /* reloading anyway */ }
 location.reload();

@@ -29,6 +29,7 @@ import { kds_menu_settings } from './kds_menu_settings';
 import { save_menu_item } from './save_menu_item';
 import { delete_menu_item } from './delete_menu_item';
 import { menu_image } from './menu_image';
+import { whoami } from './whoami';
 import { waitress_manual_toggle } from './waitress_manual_toggle';
 import { no_receipt_names } from './no_receipt_names';
 import { kds_ready } from './kds_ready';
@@ -43,6 +44,7 @@ import type { LegacyEndpoint, LegacyMethod } from './types';
 export const endpoints: Readonly<Record<string, LegacyEndpoint>> = {
   login,
   logout,
+  whoami,
   get_menu,
   get_orders,
   get_completed,

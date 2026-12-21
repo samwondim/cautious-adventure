@@ -271,11 +271,11 @@ closeRecent();
 lastRenderKey = ''; fetchOrders();
 };
 (async function boot() {
-const data = await api('api/kds_orders.php');
-if (data.ok) {
+const data = await api('api/whoami.php');
+if (data.ok && data.role !== 'waitress') {
 document.getElementById('login-overlay').style.display = 'none';
 document.getElementById('app').style.display = 'block';
-document.getElementById('who').textContent = 'staff';
+document.getElementById('who').textContent = data.name;
 startPolling();
 } else {
 showLogin();
