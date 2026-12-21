@@ -25,11 +25,15 @@ const t = document.getElementById('toast');
 t.textContent = msg; t.style.display = 'block';
 clearTimeout(toast._t); toast._t = setTimeout(() => t.style.display = 'none', 4000);
 }
+const API_TIMEOUT_MS = 8000;      // a hung request must not freeze the screen: fetchOrders skips while inFlight > 0 (audit A17)
 async function api(url, body) {
+const ctrl = new AbortController();
+const timer = setTimeout(() => ctrl.abort(), API_TIMEOUT_MS);
 try {
-const res = await fetch(url, body === undefined ? {} : { method: 'POST', headers: {'Content-Type':'application/json'}, body: JSON.stringify(body) });
+const res = await fetch(url, body === undefined ? { signal: ctrl.signal } : { method: 'POST', headers: {'Content-Type':'application/json'}, body: JSON.stringify(body), signal: ctrl.signal });
 return await res.json();
-} catch (e) { return { ok: false, error: 'network_error' }; }
+} catch (e) { return { ok: false, error: 'network_error' };
+} finally { clearTimeout(timer); }
 }
 let audioOn = false;
 const dingSound = new Audio('https://assets.mixkit.co/active_storage/sfx/2869/2869-preview.mp3');
