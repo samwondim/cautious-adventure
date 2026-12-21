@@ -867,5 +867,10 @@ The page messages also cover `pin_format`, `pin_in_use`, `cannot_edit_self`, `na
 - 871 tests pass (vitest, server side only). New: 62 contrast checks, the 87-day fixture, report domain tests, access tests for every page and action as each role, no session and an expired session, the QR gate and guest-button tests of 18.6, and a rendered-HTML test per route.
 - A built server (`next start` on port 3100 against `data/dev/origin-dev.db`) was fetched with curl as admin, cashier, waitress, kitchen and with no session for every page and legacy URL.
 - `npm audit` reports 4 moderate findings in `esbuild` through `drizzle-kit` (a dev tool); they were there before phase 6.
-- Not done: the visual pass in a browser (both themes, tablet width, keyboard-only use), a scan of a printed code with a phone camera, and any POST of a Server Action over HTTP (the actions are tested by calling them with a mocked request; Next's own Origin check is not exercised).
+- **Review and browser pass (2026-12-21).** Every page was opened on the data copy at 1024 px and phone width, in both themes, as admin, cashier, waitress and with no session. Server Actions were used over HTTP: sign in on `/login`, sign out, add and delete staff, rotate the QR key, the guest buttons. Fixes from it:
+  - `whoami` (any role, kitchen included): the cashier and kitchen screens now resume an existing session, so a cashier sent from `/login` to `cashier.html` no longer signs in twice, and the kitchen screen shows the person's name.
+  - Amounts no longer wrap in right-aligned columns; empty cells use one muted mark read as "none"; the white logo is shown dark in light mode; a guest's repeat request is answered in a neutral tone.
+  - The QR sheet defaults to tables 1 to 27 (each has 166 to 683 orders in the history), not 1 to 16.
+- Still not verified: a scan of a printed code with a phone camera (the browser pane has no camera) and keyboard-only use of every dialog beyond Escape and focus return.
+- Known and accepted: receipt thumbnails download the full photo (about 190 KB each, so about 9 MB for a page of 50), fine on the local network; imported staff have no colour until one is picked; free-text tip names split one person across spellings ("Nestanet", "Netsanet", "N").
 - A stale `.next/types` makes `tsc` fail after a route is deleted until `next build` has run again.
