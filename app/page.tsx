@@ -1,8 +1,12 @@
-export default function Home() {
-  return (
-    <main>
-      <h1>Origin Restaurant</h1>
-      <p>Backend port in progress. See PORT_PLAN.md.</p>
-    </main>
-  );
+import { redirect } from 'next/navigation';
+import { roleHome } from '@/lib/safe-next';
+import { getSessionStaff } from '@/server/auth/page';
+
+export const metadata = { robots: { index: false } };
+
+/** Role-aware start page: cashier and waitress to the cashier screen, kitchen to its screen, admin to the hub. */
+export default async function Home() {
+  const staff = await getSessionStaff();
+  if (!staff) redirect('/login');
+  redirect(roleHome(staff.role));
 }
