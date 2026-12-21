@@ -337,6 +337,14 @@ describe('delete_order', () => {
     expect((await reject(cashier, addOrder(app, { table: '3', createdAt: secondsAgo(1000) }), '1111')).body.ok).toBe(true);
   });
 
+  it('forgets earlier wrong PINs once the right one is given', async () => {
+    for (let i = 0; i < 4; i++) expect((await reject(cashier, addOrder(app, { table: `w${i}`, createdAt: secondsAgo(400) }), '0000')).body.error).toBe('wrong_admin_pin');
+    expect((await reject(cashier, addOrder(app, { table: 'ok', createdAt: secondsAgo(400) }), '1111')).body.ok).toBe(true);
+    // Four fresh wrong tries are allowed again before the fifth locks.
+    for (let i = 0; i < 4; i++) expect((await reject(cashier, addOrder(app, { table: `x${i}`, createdAt: secondsAgo(400) }), '0000')).body.error).toBe('wrong_admin_pin');
+    expect((await reject(cashier, addOrder(app, { table: 'ok2', createdAt: secondsAgo(400) }), '1111')).body.ok).toBe(true);
+  });
+
   it('counts the lockout per cashier', async () => {
     const other = await addAndLogin(app, 'cashier2', 'cashier', '6666');
     const late = addOrder(app, { createdAt: secondsAgo(400) });

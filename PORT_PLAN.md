@@ -614,4 +614,4 @@ Both carry a `message` with a plain-language text. `reset` also reuses `admin_pi
 
 - No retention: snapshots and auto-log files pile up (about 43 MB per snapshot at today's size: 35 MB of JSON plus the 8.5 MB copy). Prune by hand or add a retention rule with the cron step.
 - Snapshots do not include receipt photos or menu photos; copy `storage/` to the second disk.
-- `delete_order` still frees its own lockout attempt with `releaseAttempts` (earlier wrong tries stay counted); `reset` clears the whole key. Left as it was.
+- A correct admin PIN on `delete_order` now clears the cashier's earlier wrong tries (`clearAttempts`), the same as `reset` does for the master PIN.

@@ -7,7 +7,7 @@
 import { and, eq, sql } from 'drizzle-orm';
 import { orderEvents, orderItems, orders, paymentReceipts, staff } from '../../db/schema';
 import type { AppContext } from '../context';
-import { beginAttempt, releaseAttempts } from '../auth/lockout';
+import { beginAttempt, clearAttempts } from '../auth/lockout';
 import { verifyPin } from '../auth/pin';
 import type { SessionStaff } from '../auth/sessions';
 import { resolveCart, type CartLine } from './cart';
@@ -214,7 +214,8 @@ export async function rejectOrder(app: AppContext, actor: Actor, input: { orderI
     const gate = beginAttempt(app.db, [{ key: `adminpin:${actor.id}`, limit: ADMIN_PIN_LOCKOUT_LIMIT }], app.now());
     if (gate.locked) throw new DomainError('too_many_attempts', { retry_after_seconds: gate.retryAfterSeconds });
     if (!(await matchesAnAdminPin(app, input.adminPin))) throw new DomainError('wrong_admin_pin');
-    releaseAttempts(app.db, gate.attemptIds);
+    // A correct admin PIN forgets the earlier wrong tries too, as the master reset does.
+    clearAttempts(app.db, `adminpin:${actor.id}`);
   }
 
   app.db.transaction((tx) => {
