@@ -19,8 +19,9 @@ const nextConfig: NextConfig = {
       // Next passes the query string (`?start=&end=&view=`) on to the destination.
       { source: '/report.html', destination: '/reports/daily' },
       { source: '/kds_report.html', destination: '/reports/kitchen' },
+      { source: '/receipts_report.html', destination: '/reports/receipts' },
       // Still being rebuilt: these show a placeholder until their page is built.
-      ...['receipts_report', 'admin', 'backup'].map((page) => ({
+      ...['admin', 'backup'].map((page) => ({
         source: `/${page}.html`,
         destination: '/coming-soon',
       })),

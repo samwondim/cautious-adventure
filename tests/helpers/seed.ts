@@ -73,10 +73,10 @@ export function addOrder(app: TestApp, o: OrderSeed = {}): number {
   return id;
 }
 
-export function addReceipt(app: TestApp, orderId: number, capturedById: number, method = 'Telebirr', imagePath = 'rc_20261221_080000_aaaaaaaaaaaa.jpg'): number {
+export function addReceipt(app: TestApp, orderId: number, capturedById: number, method = 'Telebirr', imagePath = 'rc_20261221_080000_aaaaaaaaaaaa.jpg', expectedAmountCents = 5000): number {
   return app.db
     .insert(paymentReceipts)
-    .values({ orderId, method, imagePath, expectedAmountCents: 5000, capturedById, capturedByName: 'x' })
+    .values({ orderId, method, imagePath, expectedAmountCents, capturedById, capturedByName: 'x' })
     .returning({ id: paymentReceipts.id })
     .get().id;
 }
