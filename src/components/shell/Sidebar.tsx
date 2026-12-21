@@ -19,7 +19,7 @@ export function SidebarContent({ staff, theme, labels }: { staff: SessionStaff; 
   return (
     <div className="flex h-full min-h-0 flex-col">
       <div className={cn('flex h-14 shrink-0 items-center gap-3 border-b border-line-2 px-4', wide && 'justify-center min-[1280px]:justify-start')}>
-        <Image src="/assets/logo-icon.png" alt="" width={28} height={28} unoptimized className="h-7 w-auto shrink-0" />
+        <Image src="/assets/logo-icon.png" alt="" width={28} height={28} unoptimized className="logo-on-surface h-7 w-auto shrink-0" />
         <span className={cn('font-display text-[15px] font-semibold tracking-[0.08em] uppercase', wide && 'hidden min-[1280px]:inline')}>Origin</span>
       </div>
       <SidebarNav groups={groups} footer={footer} labels={labels} />

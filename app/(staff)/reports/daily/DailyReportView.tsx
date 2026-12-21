@@ -1,3 +1,4 @@
+import { NoValue } from '@/components/origin/NoValue';
 import Link from 'next/link';
 import { Download } from 'lucide-react';
 import { DataTable, type Column } from '@/components/origin/DataTable';
@@ -28,10 +29,10 @@ export function DailyReportView({ report, error }: { report: DailyReport; error:
     { key: 'time', header: 'Time', render: (r) => <span className="tabular-nums">{range.days === 1 ? formatTime(r.completedAt) : formatDateTime(r.completedAt)}</span> },
     { key: 'table', header: 'Table', render: (r) => <span className="font-semibold">{r.table}</span> },
     { key: 'items', header: 'Items', className: 'min-w-[200px] whitespace-normal', render: (r) => (r.items.length ? r.items.join(', ') : <span className="text-muted">No items</span>) },
-    { key: 'payment', header: 'Payment', className: 'whitespace-normal', render: (r) => r.payment ?? '-' },
-    { key: 'tip', header: 'Tip', align: 'right', render: (r) => (r.tipCents ? formatBirr(r.tipCents) : <span className="text-muted-2">-</span>) },
-    { key: 'tipTo', header: 'Tip to', optional: true, render: (r) => (r.tipCents && r.tipTo ? <span className="font-semibold text-accent">{r.tipTo}</span> : '-') },
-    { key: 'waiter', header: 'Waiter', optional: true, render: (r) => r.waiter ?? '-' },
+    { key: 'payment', header: 'Payment', className: 'whitespace-normal', render: (r) => r.payment ?? <NoValue /> },
+    { key: 'tip', header: 'Tip', align: 'right', render: (r) => (r.tipCents ? formatBirr(r.tipCents) : <NoValue />) },
+    { key: 'tipTo', header: 'Tip to', optional: true, render: (r) => (r.tipCents && r.tipTo ? <span className="font-semibold text-accent">{r.tipTo}</span> : <NoValue />) },
+    { key: 'waiter', header: 'Waiter', optional: true, render: (r) => r.waiter ?? <NoValue /> },
     { key: 'staff', header: 'Staff', render: (r) => <StaffTag name={r.staff} color={r.staffColor} /> },
     { key: 'total', header: 'Total', align: 'right', render: (r) => <span className="font-semibold">{formatBirr(r.totalCents)}</span> },
   ];
@@ -166,7 +167,7 @@ export function DailyReportView({ report, error }: { report: DailyReport; error:
         columns={[
           { key: 'placed', header: 'Placed', render: (r) => <span className="tabular-nums">{formatDateTime(r.placedAt)}</span> },
           { key: 'table', header: 'Table', render: (r) => <span className="font-semibold">{r.table}</span> },
-          { key: 'items', header: 'Items', className: 'whitespace-normal', render: (r) => (r.items.length ? r.items.join(', ') : '-') },
+          { key: 'items', header: 'Items', className: 'whitespace-normal', render: (r) => (r.items.length ? r.items.join(', ') : <NoValue />) },
           { key: 'value', header: 'Value', align: 'right', render: (r) => formatBirr(r.valueCents) },
         ]}
         rows={report.cancelled.rows}
@@ -181,12 +182,12 @@ export function DailyReportView({ report, error }: { report: DailyReport; error:
         caption="Removed items in this range"
         columns={[
           { key: 'when', header: 'When', render: (r) => <span className="tabular-nums">{formatDateTime(r.at)}</span> },
-          { key: 'table', header: 'Table', render: (r) => r.table ?? '-' },
-          { key: 'item', header: 'Item', render: (r) => r.item ?? '-' },
-          { key: 'qty', header: 'Qty', align: 'right', render: (r) => (r.quantity === null ? '-' : formatCount(r.quantity)) },
+          { key: 'table', header: 'Table', render: (r) => r.table ?? <NoValue /> },
+          { key: 'item', header: 'Item', render: (r) => r.item ?? <NoValue /> },
+          { key: 'qty', header: 'Qty', align: 'right', render: (r) => (r.quantity === null ? <NoValue /> : formatCount(r.quantity)) },
           { key: 'value', header: 'Value', align: 'right', render: (r) => formatBirr(r.valueCents) },
-          { key: 'reason', header: 'Reason', optional: true, render: (r) => r.reason ?? '-' },
-          { key: 'staff', header: 'Staff', render: (r) => r.staff ?? '-' },
+          { key: 'reason', header: 'Reason', optional: true, render: (r) => r.reason ?? <NoValue /> },
+          { key: 'staff', header: 'Staff', render: (r) => r.staff ?? <NoValue /> },
         ]}
         rows={report.removed.rows}
         rowKey={(r) => r.id}
@@ -198,7 +199,7 @@ export function DailyReportView({ report, error }: { report: DailyReport; error:
 
 /** A staff name with a dot in the colour the admin gave that person. The colour is data from the staff table, not a design token. */
 function StaffTag({ name, color }: { name: string | null; color: string | null }) {
-  if (!name) return <span className="text-muted-2">-</span>;
+  if (!name) return <NoValue />;
   return (
     <span className="inline-flex items-center gap-1.5">
       {color && /^#[0-9a-f]{6}$/i.test(color) && <span aria-hidden className="size-2 rounded-full" style={{ backgroundColor: color }} />}

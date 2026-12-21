@@ -1,3 +1,4 @@
+import { NoValue } from '@/components/origin/NoValue';
 import Link from 'next/link';
 import { DataTable } from '@/components/origin/DataTable';
 import { FilterGroup } from '@/components/origin/FilterGroup';
@@ -128,7 +129,7 @@ export function KitchenReportView({ report, error }: { report: KitchenReport; er
             ),
           },
           { key: 'cook', header: 'Cook time', align: 'right', optional: true, render: (r) => formatDuration(r.avgSeconds) },
-          { key: 'slowest', header: 'Slowest', align: 'right', optional: true, render: (r) => (r.slowestSeconds === null ? '-' : `${formatDuration(r.slowestSeconds)}${r.slowestName && r.lines.length > 1 ? ` (${r.slowestName})` : ''}`) },
+          { key: 'slowest', header: 'Slowest', align: 'right', optional: true, render: (r) => (r.slowestSeconds === null ? <NoValue /> : `${formatDuration(r.slowestSeconds)}${r.slowestName && r.lines.length > 1 ? ` (${r.slowestName})` : ''}`) },
           { key: 'by', header: 'Marked by', render: (r) => r.markedBy.join(', ') },
           { key: 'qty', header: 'Qty', align: 'right', render: (r) => formatCount(r.quantity) },
         ]}

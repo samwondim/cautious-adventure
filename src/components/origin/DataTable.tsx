@@ -39,7 +39,7 @@ export function DataTable<Row>({
   maxHeight?: boolean;
 }) {
   const hide = (c: Column<Row>) => (c.optional ? 'hidden @2xl/card:table-cell' : undefined);
-  const align = (c: Column<Row>) => (c.align === 'right' ? 'text-right tabular-nums' : undefined);
+  const align = (c: Column<Row>) => (c.align === 'right' ? 'text-right whitespace-nowrap tabular-nums' : undefined);
   return (
     <div className="@container/card overflow-hidden rounded-card border border-line-2 bg-card shadow-card">
       <div className={cn('overflow-auto', maxHeight && 'max-h-[70vh] print:max-h-none')}>

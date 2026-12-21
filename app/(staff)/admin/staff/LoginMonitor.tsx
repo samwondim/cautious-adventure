@@ -1,5 +1,6 @@
 'use client';
 
+import { NoValue } from '@/components/origin/NoValue';
 import { Trash2 } from 'lucide-react';
 import { useState } from 'react';
 import { ConfirmDialog } from '@/components/origin/ConfirmDialog';
@@ -69,10 +70,10 @@ export function LoginMonitor({ rows, view, total, limit }: { rows: LoginRow[]; v
             header: 'Event',
             render: (r) => (r.event === 'login' ? <StatusBadge status="ok">Login</StatusBadge> : r.event === 'failed' ? <StatusBadge status="err">Failed</StatusBadge> : <StatusBadge status="neutral">Logout</StatusBadge>),
           },
-          { key: 'who', header: 'Who', render: (r) => r.username ?? '-' },
+          { key: 'who', header: 'Who', render: (r) => r.username ?? <NoValue /> },
           { key: 'device', header: 'Device', optional: true, render: (r) => <span title={r.device ?? undefined}>{describeDevice(r.device)}</span> },
-          { key: 'ip', header: 'IP address', optional: true, render: (r) => <span className="tabular-nums">{r.ip ?? '-'}</span> },
-          { key: 'note', header: 'Note', optional: true, render: (r) => describeLoginNote(r.note) || '-' },
+          { key: 'ip', header: 'IP address', optional: true, render: (r) => <span className="tabular-nums">{r.ip ?? <NoValue />}</span> },
+          { key: 'note', header: 'Note', optional: true, render: (r) => describeLoginNote(r.note) || <NoValue /> },
           {
             key: 'delete',
             header: 'Delete',

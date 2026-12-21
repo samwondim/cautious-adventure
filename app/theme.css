@@ -99,3 +99,9 @@
   --radius-badge: 6px;
   --shadow-card: var(--card-shadow);
 }
+
+/* The logo is a white lion on transparent ground. On light surfaces it is shown dark, as the brand's black logo
+   would be (the public menu stays dark and keeps the white one). */
+[data-theme='light'] .logo-on-surface {
+  filter: invert(1);
+}

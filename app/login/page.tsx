@@ -16,7 +16,7 @@ export default async function LoginPage({ searchParams }: { searchParams: Promis
     <main className="flex min-h-screen items-center justify-center p-4">
       <Card className="w-full max-w-sm gap-6 p-7">
         <div className="flex flex-col items-center gap-3 text-center">
-          <Image src="/assets/logo-icon.png" alt="" width={56} height={56} unoptimized className="h-14 w-auto" />
+          <Image src="/assets/logo-icon.png" alt="" width={56} height={56} unoptimized className="logo-on-surface h-14 w-auto" />
           <h1 className="font-display text-[26px] leading-tight font-semibold tracking-[0.02em] uppercase">Sign in</h1>
           <p className="text-[13px] text-muted">Use the name and PIN you use on the cashier screen.</p>
         </div>

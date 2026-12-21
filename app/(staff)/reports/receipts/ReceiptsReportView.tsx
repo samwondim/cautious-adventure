@@ -1,3 +1,4 @@
+import { NoValue } from '@/components/origin/NoValue';
 import Link from 'next/link';
 import { Search } from 'lucide-react';
 import { DataTable } from '@/components/origin/DataTable';
@@ -74,8 +75,8 @@ export function ReceiptsReportView({ report, error }: { report: ReceiptsReport; 
           { key: 'table', header: 'Table', render: (r) => <span className="font-semibold">{r.table}</span> },
           { key: 'bank', header: 'Bank', render: (r) => r.bank },
           { key: 'amount', header: 'Amount', align: 'right', render: (r) => formatBirr(r.amountCents) },
-          { key: 'waitress', header: 'Waitress', optional: true, render: (r) => r.waitress ?? '-' },
-          { key: 'completedBy', header: 'Completed by', render: (r) => r.completedBy ?? '-' },
+          { key: 'waitress', header: 'Waitress', optional: true, render: (r) => r.waitress ?? <NoValue /> },
+          { key: 'completedBy', header: 'Completed by', render: (r) => r.completedBy ?? <NoValue /> },
           { key: 'takenBy', header: 'Photo taken by', optional: true, render: (r) => r.takenBy },
         ]}
         rows={list.rows}
@@ -108,7 +109,7 @@ export function ReceiptsReportView({ report, error }: { report: ReceiptsReport; 
           { key: 'table', header: 'Table', render: (r) => <span className="font-semibold">{r.table}</span> },
           { key: 'paid', header: 'Paid with', render: (r) => <span className="inline-flex items-center gap-2">{r.method} <StatusBadge status="err">Missing photo</StatusBadge></span> },
           { key: 'amount', header: 'Amount', align: 'right', render: (r) => formatBirr(r.amountCents) },
-          { key: 'by', header: 'Completed by', render: (r) => r.completedBy ?? '-' },
+          { key: 'by', header: 'Completed by', render: (r) => r.completedBy ?? <NoValue /> },
         ]}
         rows={missing}
         rowKey={(r) => `${r.orderId}-${r.method}`}

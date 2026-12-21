@@ -19,7 +19,9 @@ export function GuestRequests() {
     startTransition(async () => {
       try {
         const result = await sendGuestRequest({ kind });
-        setNote(result.ok ? { ok: true, text: result.message } : { ok: false, text: result.message });
+        // An open request or the cooldown means the staff already know: reassurance, not an error.
+        const informational = !result.ok && (result.error === 'request_already_open' || result.error === 'request_cooldown');
+        setNote({ ok: result.ok || informational, text: result.message });
       } catch {
         setNote({ ok: false, text: 'We could not reach the restaurant. Please wave to a waiter.' });
       }
