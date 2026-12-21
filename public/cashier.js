@@ -59,12 +59,28 @@ const names = getWaiterNames();
 if (!names.length) { box.innerHTML = ''; return; }
 box.innerHTML = names.map(n => {
 const isActive = n.toLowerCase() === current;
-const safeN = escapeAttr(n).replace(/'/g, "\\'");
-return `<span class="waiter-chip${isActive ? ' active' : ''}" onclick="selectWaiterChip('${safeN}')">`
+return `<span class="waiter-chip${isActive ? ' active' : ''}" data-waiter-pick="${escapeAttr(n)}">`
 + `<i class="fas fa-user"></i>${escapeHtml(n)} `
-+ `<i class="fas fa-times" style="opacity:.5;" title="Remove" onclick="event.stopPropagation(); forgetWaiter('${safeN}')"></i></span>`;
++ `<i class="fas fa-times" style="opacity:.5;" title="Remove" data-waiter-forget="${escapeAttr(n)}"></i></span>`;
 }).join('');
 };
+// Names go in data-* attributes and are read back here. Putting a name inside an inline onclick string broke on
+// an apostrophe: the HTML parser turns &#39; back into ' before the JavaScript is read (audit A14).
+document.addEventListener('click', e => {
+const el = e.target instanceof Element ? e.target.closest('[data-menu-add], [data-cart-act], [data-waiter-forget], [data-waiter-pick]') : null;
+if (!el) return;
+const call = (fnName, ...args) => { if (typeof window[fnName] === 'function') window[fnName](...args); };
+if (el.dataset.menuAdd) {
+const item = cachedMenu.find(m => String(m.id) === el.dataset.menuId);
+if (item) call(el.dataset.menuAdd, item.id, item.name, item.price);
+} else if (el.dataset.cartAct) {
+call(el.dataset.cartAct, el.dataset.cartKey);
+} else if (el.dataset.waiterForget !== undefined) {
+forgetWaiter(el.dataset.waiterForget);
+} else if (el.dataset.waiterPick !== undefined) {
+selectWaiterChip(el.dataset.waiterPick);
+}
+});
 window.selectWaiterChip = (name) => {
 document.getElementById('tipWaiterInput').value = name;
 renderWaiterChips();
@@ -522,7 +538,7 @@ const inCart = cartArr.find(c => c.key === key);
 const indicator = inCart
 ? `<span class="mb-qty-badge">${inCart.quantity}x added</span>`
 : `<span class="mb-add-indicator"><i class="fas fa-plus"></i> add</span>`;
-return `<button type="button" class="mb-item ${inCart ? 'in-cart' : ''}" onclick="${addFnName}(${i.id}, '${escapeAttr(i.name)}', ${i.price})">
+return `<button type="button" class="mb-item ${inCart ? 'in-cart' : ''}" data-menu-add="${escapeAttr(addFnName)}" data-menu-id="${i.id}">
 <span class="mb-item-name">${escapeHtml(i.name)}</span>
 <span class="mb-item-price">${Number(i.price)} Br</span>
 ${indicator}
@@ -538,8 +554,8 @@ return cartArr.map(c => `
 <span>${c.quantity}x ${escapeHtml(c.name)}</span>
 <div class="cart-line-controls">
 <span>${c.price * c.quantity} Br</span>
-<button type="button" onclick="${decFnName}('${c.key}')"><i class="fas fa-minus"></i></button>
-<i class="fas fa-times" style="color:var(--danger); cursor:pointer;" onclick="${removeFnName}('${c.key}')"></i>
+<button type="button" data-cart-act="${escapeAttr(decFnName)}" data-cart-key="${escapeAttr(c.key)}"><i class="fas fa-minus"></i></button>
+<i class="fas fa-times" style="color:var(--danger); cursor:pointer;" data-cart-act="${escapeAttr(removeFnName)}" data-cart-key="${escapeAttr(c.key)}"></i>
 </div>
 </div>`).join('');
 }
