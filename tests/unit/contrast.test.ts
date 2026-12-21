@@ -86,9 +86,8 @@ describe('theme.css', () => {
     const walk = (dir: string) => {
       for (const entry of readdirSync(dir, { withFileTypes: true })) {
         const full = path.join(dir, entry.name);
-        if (entry.isDirectory()) {
-          if (entry.name !== 'coming-soon') walk(full); // the placeholder page is removed once every legacy URL has a real page
-        } else if (/\.(tsx|css)$/.test(entry.name) && entry.name !== 'theme.css') {
+        if (entry.isDirectory()) walk(full);
+        else if (/\.(tsx|css)$/.test(entry.name) && entry.name !== 'theme.css') {
           const src = readFileSync(full, 'utf8');
           if (/#[0-9a-fA-F]{3,8}\b(?![^\s"'`]*[(/])/.test(src.replace(/&#\d+;/g, ''))) offenders.push(path.relative(process.cwd(), full));
         }

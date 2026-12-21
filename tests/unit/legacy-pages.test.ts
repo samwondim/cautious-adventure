@@ -96,14 +96,21 @@ describe('error messages on the cashier page', () => {
 });
 
 describe('legacy URLs of the phase 6 pages', () => {
-  it('rewrites the legacy report, admin and backup URLs to their new pages (or the placeholder until they are built)', async () => {
+  it('rewrites each legacy report, admin and backup URL to its page, and no placeholder is left', async () => {
     const rewrites = (await nextConfig.rewrites!()) as { source: string; destination: string }[];
-    const moved: Record<string, string> = { report: '/reports/daily', kds_report: '/reports/kitchen', receipts_report: '/reports/receipts', admin: '/admin/staff' };
-    for (const page of ['report', 'kds_report', 'receipts_report', 'admin', 'backup']) {
-      expect(rewrites).toContainEqual({ source: `/${page}.html`, destination: moved[page] ?? '/coming-soon' });
+    const pages: Record<string, string> = {
+      report: '/reports/daily',
+      kds_report: '/reports/kitchen',
+      receipts_report: '/reports/receipts',
+      admin: '/admin/staff',
+      backup: '/admin/backups',
+    };
+    for (const [page, destination] of Object.entries(pages)) {
+      expect(rewrites).toContainEqual({ source: `/${page}.html`, destination });
       expect(existsSync(path.join(publicDir, `${page}.html`)), `${page}.html must not be served from public/`).toBe(false);
     }
     expect(rewrites).toContainEqual({ source: '/api/:name.php', destination: '/api/legacy/:name' });
-    expect(existsSync(path.join(process.cwd(), 'app/coming-soon/page.tsx'))).toBe(true);
+    expect(rewrites.some((r) => r.destination === '/coming-soon')).toBe(false);
+    expect(existsSync(path.join(process.cwd(), 'app/coming-soon'))).toBe(false);
   });
 });
