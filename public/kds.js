@@ -262,11 +262,9 @@ const o = (window._recent || []).find(x => Number(x.id) === Number(orderId));
 if (!o || !confirm('Bring TABLE ' + o.table_no + ' back to the kitchen screen?')) return;
 if (btn) btn.disabled = true;
 inFlight++;
-let failed = false;
-for (const i of o.items) {
-const r = await api('api/kds_ready.php', { order_item_id: i.id, ready: false });
-if (!r.ok) failed = true;
-}
+// One request puts the whole order back, all or nothing (A16).
+const r = await api('api/kds_ready.php', { order_id: orderId, ready: false });
+const failed = !r.ok;
 inFlight--;
 if (failed) toast('Could not bring the whole order back - check and try again.');
 closeRecent();

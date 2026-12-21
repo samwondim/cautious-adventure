@@ -42,6 +42,13 @@ describe('legacy cashier and kitchen pages', () => {
     expect(js).toMatch(/API_TIMEOUT_MS = 8000/);
     expect(js).toMatch(/signal: ctrl\.signal/);
   });
+
+  it('A16: recalling a ticket is one batch request, not one request per item', () => {
+    const js = read('kds.js');
+    const recall = js.slice(js.indexOf('window.recallOrder'));
+    expect(recall).toContain("{ order_id: orderId, ready: false }");
+    expect(recall.slice(0, recall.indexOf('closeRecent()'))).not.toMatch(/for \(const i of o\.items\)/);
+  });
 });
 
 describe('placeholder for the pages that return in phase 6', () => {
