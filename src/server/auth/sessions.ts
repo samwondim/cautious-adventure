@@ -1,0 +1,152 @@
+/**
+ * Server-side sessions (PORT_PLAN.md section 6.1).
+ *
+ * The cookie holds a random 32-byte token; the database holds only its SHA-256.
+ * The idle timeout comes from the `session_limit_seconds` setting. Kitchen
+ * screens stay up all shift, so that role gets 12 hours.
+ */
+import { createHash, randomBytes } from 'node:crypto';
+import { eq, lt } from 'drizzle-orm';
+import type { Db } from '../../db/client';
+import { sessions, settings, staff, type StaffRole } from '../../db/schema';
+import type { AppContext } from '../context';
+
+export const SESSION_COOKIE = 'origin_session';
+export const DEFAULT_IDLE_SECONDS = 300;
+export const KITCHEN_IDLE_SECONDS = 12 * 60 * 60;
+
+const TOKEN_PATTERN = /^[A-Za-z0-9_-]{43}$/;
+
+export interface SessionStaff {
+  id: number;
+  name: string;
+  role: StaffRole;
+}
+
+export function hashToken(token: string): string {
+  return createHash('sha256').update(token).digest('hex');
+}
+
+export function newToken(): string {
+  return randomBytes(32).toString('base64url');
+}
+
+/** Idle timeout in seconds for a role, read from settings on every call so an admin change applies at once. */
+export function idleTimeoutSeconds(db: Db, role: StaffRole): number {
+  if (role === 'kitchen') return KITCHEN_IDLE_SECONDS;
+  const row = db.select({ v: settings.value }).from(settings).where(eq(settings.key, 'session_limit_seconds')).get();
+  const n = Number(row?.v);
+  return Number.isInteger(n) && n > 0 ? n : DEFAULT_IDLE_SECONDS;
+}
+
+// ---- cookies -------------------------------------------------------------
+
+export function readSessionToken(req: Request): string | null {
+  const header = req.headers.get('cookie');
+  if (!header) return null;
+  for (const part of header.split(';')) {
+    const sep = part.indexOf('=');
+    if (sep === -1) continue;
+    if (part.slice(0, sep).trim() !== SESSION_COOKIE) continue;
+    const value = part.slice(sep + 1).trim();
+    return TOKEN_PATTERN.test(value) ? value : null;
+  }
+  return null;
+}
+
+export function sessionCookie(token: string, secure: boolean): string {
+  return `${SESSION_COOKIE}=${token}; Path=/; HttpOnly; SameSite=Strict${secure ? '; Secure' : ''}`;
+}
+
+export function clearedSessionCookie(secure: boolean): string {
+  return `${SESSION_COOKIE}=; Path=/; HttpOnly; SameSite=Strict; Max-Age=0${secure ? '; Secure' : ''}`;
+}
+
+// ---- lifecycle -----------------------------------------------------------
+
+export interface NewSessionMeta {
+  ip: string | null;
+  userAgent: string | null;
+}
+
+export function createSession(app: AppContext, member: SessionStaff, meta: NewSessionMeta): string {
+  const token = newToken();
+  const now = app.now();
+  const idle = idleTimeoutSeconds(app.db, member.role);
+  app.db
+    .insert(sessions)
+    .values({
+      id: hashToken(token),
+      staffId: member.id,
+      createdAt: now.toISOString(),
+      lastSeenAt: now.toISOString(),
+      expiresAt: new Date(now.getTime() + idle * 1000).toISOString(),
+      ip: meta.ip,
+      userAgent: meta.userAgent,
+    })
+    .run();
+  // Housekeeping: drop sessions that have been dead for over a day.
+  app.db.delete(sessions).where(lt(sessions.expiresAt, new Date(now.getTime() - 86_400_000).toISOString())).run();
+  return token;
+}
+
+export interface Authenticated {
+  staff: SessionStaff;
+  sessionId: string;
+}
+
+/**
+ * Resolve the request's session. Refreshes `sessions.last_seen_at` and
+ * `staff.last_active_at`. Returns null for no cookie, an unknown token, an
+ * expired session, or an inactive or deleted account (their session is removed).
+ */
+export function authenticate(app: AppContext, req: Request): Authenticated | null {
+  const token = readSessionToken(req);
+  if (!token) return null;
+  const id = hashToken(token);
+  const { db } = app;
+  const row = db
+    .select({
+      lastSeenAt: sessions.lastSeenAt,
+      staffId: staff.id,
+      name: staff.name,
+      role: staff.role,
+      active: staff.active,
+      deletedAt: staff.deletedAt,
+    })
+    .from(sessions)
+    .innerJoin(staff, eq(staff.id, sessions.staffId))
+    .where(eq(sessions.id, id))
+    .get();
+  if (!row) return null;
+
+  const now = app.now();
+  const idleMs = idleTimeoutSeconds(db, row.role) * 1000;
+  const expired = now.getTime() - Date.parse(row.lastSeenAt) > idleMs;
+  if (expired || !row.active || row.deletedAt !== null) {
+    db.delete(sessions).where(eq(sessions.id, id)).run();
+    return null;
+  }
+
+  const stamp = now.toISOString();
+  db.transaction((tx) => {
+    tx.update(sessions)
+      .set({ lastSeenAt: stamp, expiresAt: new Date(now.getTime() + idleMs).toISOString() })
+      .where(eq(sessions.id, id))
+      .run();
+    tx.update(staff).set({ lastActiveAt: stamp }).where(eq(staff.id, row.staffId)).run();
+  });
+  return { staff: { id: row.staffId, name: row.name, role: row.role }, sessionId: id };
+}
+
+export function deleteSession(db: Db, sessionId: string): void {
+  db.delete(sessions).where(eq(sessions.id, sessionId)).run();
+}
+
+/**
+ * Log a staff member out everywhere. `staff_manage` (phase 4) must call this
+ * when it deactivates or deletes an account.
+ */
+export function deleteSessionsForStaff(db: Db, staffId: number): number {
+  return db.delete(sessions).where(eq(sessions.staffId, staffId)).run().changes;
+}

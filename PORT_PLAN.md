@@ -1,0 +1,384 @@
+# Origin Restaurant: porting plan (PHP to Next.js)
+
+This plan is built only from what we have:
+
+- the frontend (`origin.zip`: 9 HTML pages, 10 JS files, assets)
+- the data snapshot (`snapshot_manual_2026-12-18_110032.json`: 7 tables)
+- the receipt photos (`private_receipts.zip`: 379 JPEGs)
+
+There is no PHP source and no access to the live database. Every backend behaviour below is reconstructed from the JavaScript, the UI copy, and the data.
+
+Companion documents:
+
+- [origin-port-audit.md](origin-port-audit.md): the 31 endpoints, their contracts, and the risk list. Items are referred to below as **A#** (audit section 3).
+- [origin-schema-inferred.sql](origin-schema-inferred.sql): the legacy schema as inferred from the snapshot.
+
+---
+
+## 1. Goals and non-goals
+
+**Goals**
+
+1. A Next.js application that does everything the current system does: cashier, waitress, kitchen screen (KDS), staff admin, reports, backups, and the public menu.
+2. All historical data from the snapshot carried over, with totals that match the source to the cent.
+3. The server enforces every rule the current frontend only hides (A4 to A11).
+4. The bugs found in the audit are fixed (A14 to A20).
+
+**Non-goals for the first release**
+
+- Customer self-ordering from the public menu. The data has no customer orders (`source` is always `manual`), and the frontend has no ordering UI. This can be added later.
+- OCR on receipt photos. Every receipt row has `ocr_status = 'off'`. The columns are carried over, but no OCR is built.
+- A visual redesign. Pages keep their current look until they are converted to React.
+
+---
+
+## 2. Constraints that shape the plan
+
+| Constraint | Consequence |
+|---|---|
+| No PHP source | Business rules come from client code, error codes, and UI copy. Where those are silent, this plan picks a default and lists it in section 12. |
+| No live DB, snapshot taken 2026-12-18 11:00 +03:00 | Orders made after that time are not in the snapshot. **Decided:** go live from this snapshot and accept the gap. |
+| No staff table, PINs, or roles in the export | Staff are rebuilt from IDs and names (section 5.3). Everyone needs a new PIN before first login. |
+| No `uploads/menu/` folder | The 8 menu items that have `image` set have lost their photos. They must be re-uploaded or set to no photo. |
+| Snapshot holds `master_reset_pin_hash` and `scan_key` | Treat the JSON as a secret. Rotate `scan_key` at go-live. |
+| Camera features (`getUserMedia`, QR scan) | The app must be served over HTTPS, including on the local network. |
+| `LICENSE.txt` forbids derivative works without written permission | **Decided:** the user is the owner and has the right to port and deploy. |
+
+---
+
+## 3. Target architecture
+
+**Stack**
+
+- **Next.js** (App Router, TypeScript, Node runtime only, no Edge runtime, because the database is a local file).
+- **SQLite** through `better-sqlite3`, with **Drizzle ORM** and `drizzle-kit` migrations. This fits a single restaurant on a single machine: about 13k orders and 34k items after three months.
+- **zod** to validate every request body.
+- **bcryptjs** for PINs. The legacy hash uses the `$2y$` prefix, which is the same algorithm as `$2b$`. Normalise the prefix before comparing.
+- **Sessions:** a server-side `sessions` table plus an HTTP-only, SameSite=Strict cookie. Server-side sessions are needed so that deactivating a staff member logs them out "within seconds", as `admin.html` promises.
+- **Files:** `storage/receipts/` and `storage/menu/` outside `public/`, served only through authenticated route handlers. This replaces the `.htaccess` deny rule in the receipts folder.
+- **Realtime:** polling first, at the same intervals as today, so the legacy pages keep working. Then server-sent events (SSE) replace polling (phase 7).
+- **Tests:** Vitest for unit, contract and import tests; Playwright for end-to-end runs against the legacy pages.
+
+**Keeping the legacy frontend working during the port**
+
+The legacy pages call relative URLs such as `api/get_orders.php` and expect specific JSON. The new app serves those pages unchanged from `public/`, minus `net.js`. A rewrite maps the legacy URLs onto new route handlers:
+
+```js
+// next.config.ts (the first rule is confirmed working in phase 2)
+rewrites: async () => [
+  { source: '/api/:name.php',         destination: '/api/legacy/:name' },
+  { source: '/report.html',           destination: '/reports/daily' },
+  { source: '/kds_report.html',       destination: '/reports/kitchen' },
+  { source: '/receipts_report.html',  destination: '/reports/receipts' },
+  { source: '/admin.html',            destination: '/admin' },
+  { source: '/backup.html',           destination: '/admin/backups' },
+  { source: '/backup_download.php',   destination: '/api/legacy/backup_download' },
+]
+```
+
+This makes the backend replaceable before any page is rewritten. Each page can then move to React without changing its URL.
+
+**Directory layout**
+
+```
+erp/
+  app/
+    api/legacy/[name]/route.ts     # dispatches to handlers in src/server/legacy/*
+    api/v1/...                     # new typed API used by React pages (phase 8)
+    (staff)/cashier/page.tsx       # React versions, phase 8
+    (staff)/kds/page.tsx
+    reports/{daily,kitchen,receipts}/page.tsx   # server components, phase 6
+    admin/page.tsx, admin/backups/page.tsx
+    menu/page.tsx                  # public menu (replaces index.html)
+  public/                          # legacy HTML/JS/assets, served as-is until replaced
+  src/
+    db/schema.ts, db/client.ts, db/migrations/
+    server/auth/                   # sessions, PIN check, lockout, roles, CSRF
+    server/legacy/                 # one module per legacy endpoint
+    server/domain/                 # orders, payments, receipts, kds, menu, staff, reports
+    server/files/                  # receipt and menu image storage
+  scripts/
+    import-snapshot.ts             # snapshot JSON -> SQLite
+    verify-import.ts               # counts and totals check
+  storage/{receipts,menu,backups}/ # outside public, git-ignored
+  tests/{unit,contract,e2e}/
+```
+
+Route handlers stay thin. The rules (price lookup, totals, reject window, scoping) live in `src/server/domain/`, so the legacy API and the new `/api/v1` API share one implementation.
+
+---
+
+## 4. Data model
+
+The new schema keeps the legacy table and column names wherever it can, so the import and the legacy JSON shapes map one-to-one. The changes are:
+
+| Change | Why |
+|---|---|
+| Money columns become integer **cents** (`price_cents`, `grand_total_cents`, …) | The legacy data stores money as text decimals. Integers avoid rounding drift in reports and splits. |
+| Datetimes stored as **UTC ISO-8601** text | Legacy times are naive Addis local time (UTC+3, no DST). API responses include the offset (A19). |
+| New **`staff`** table: `id, name (unique), pin_hash, role, color, active, last_login_at, last_active_at, created_at, deleted_at` | It is missing from the export but referenced everywhere. Soft delete keeps names on past orders, as the admin UI promises. |
+| New **`sessions`** table | Server-side sessions with revocation. |
+| New **`login_log`** table: `id, at, event (login, logout, failed), staff_id, username, device, ip, note` | Feeds the admin login monitor. Wrong PINs are never stored, as the UI promises. |
+| New **`login_attempts`** table (or in-memory limiter) | Lockout per username and per IP (A9). |
+| New **`backups`** table: `id, kind (snapshot or autolog), file, created_at, size` | Feeds the backup page. |
+| New **`order_events`** table: `id, order_id, order_item_id, kind (item_removed, qty_reduced, order_rejected), qty, value_cents, reason, staff_id, at` | Feeds the "Removed Items" and "Rejected / Cancelled" report sections, and records who cancelled an order. Legacy `cancelled_by_id` was never filled. |
+| `orders.cancelled_by_id`, `cancelled_at` actually written | Same reason. |
+| `settings` keeps key/value, plus typed accessors in code | Legacy keys are kept. The hard-coded business rules move here (section 9). |
+| `requests` gets `created_at`, `cleared_at` | The table is empty, and these columns are needed if customer requests are ever added. |
+| `kds_log` stays **without foreign keys** | It is a history log, and legacy rows point to deleted orders (6 rows) and items (83 rows). |
+| Real foreign keys elsewhere: `order_items.order_id`, `order_items.menu_item_id` (nullable), `payment_receipts.order_id`, `orders.waiter_id`, `orders.completed_by_id`, `payment_receipts.captured_by_id` | Integrity the legacy database did not enforce. |
+| Indexes on `orders(status, created_at)`, `orders(waiter_id, status)`, `order_items(order_id)`, `order_items(kds_status)`, `kds_log(ready_at)`, `payment_receipts(order_id)` | Polling and report queries. |
+
+`table_no` stays free text. The data mixes table numbers with delivery companies (`Klik`, `KLIK`, `Lomi`, `LOMI`, `Beu`) and other labels (`Out`, `Takeaway`, `6 floor`). The import keeps the values as they are. Normalising them (for example merging `KLIK` and `Klik`) is a separate, optional step (section 12).
+
+---
+
+## 5. Data import
+
+### 5.1 Pipeline
+
+`scripts/import-snapshot.ts <snapshot.json> <receipts-dir>`:
+
+1. Create a fresh database from the Drizzle migrations.
+2. Create `staff` rows (5.3).
+3. Load `menu_items`, then `orders`, `order_items`, `kds_log`, `payment_receipts`, `settings` and `requests`, all in one transaction, keeping the original IDs.
+4. Convert values as it goes: decimal text becomes cents; local datetimes become UTC; `0` and `1` become booleans; empty strings become null where the column means "missing".
+5. Copy the receipt files into `storage/receipts/`, checking that each `image_path` exists (all 379 matched in the audit).
+6. Set `image` to null for the 8 menu items whose photos are missing, and log their names.
+7. Mark the 9 orders still `pending` in the snapshot for review. They were open at export time.
+8. Run `verify-import.ts` (5.2). The import fails if any check fails.
+
+The script is idempotent: it always builds a new database file and never changes an existing one.
+
+### 5.2 Verification (acceptance criteria for the import)
+
+| Check | Expected (from the audit) |
+|---|---|
+| Row counts | orders 13,100; order_items 33,624; menu_items 40; kds_log 14,657; payment_receipts 379; settings 18; requests 0 |
+| Status split | completed 12,916; cancelled 175; pending 9 |
+| Sum of `price × quantity` per order | equals `items_total` for every order (0 mismatches today) |
+| `items_total + tip` | equals `grand_total` for every order (0 mismatches) |
+| Split payments | `amount_1 + amount_2 = grand_total` (0 mismatches) |
+| Receipt files | 379 present, 0 missing, 0 extra |
+| Per-day totals | match the same totals computed straight from the JSON. These become fixtures for the report and CSV tests. |
+| Known anomalies kept and reported | 13 receipts whose `expected_amount` differs from the order total; 83 `kds_log` rows pointing at deleted items |
+
+### 5.3 Rebuilding staff
+
+| Legacy ID | Name | Seen as | Proposed role |
+|---|---|---|---|
+| 1 | Abel | completed orders | cashier |
+| 3 | Leul | completed orders | cashier |
+| 4 | Elias | completed orders (8,408) | cashier |
+| 6 | Belete | completed orders | cashier |
+| 17 | Belete | completed orders, receipts captured | cashier; a different person from ID 6 (decided), renamed `Belete (17)` |
+| — | Kitchen | only as a name in `kds_ready_by` (11,109 items), no ID anywhere | new `kitchen` role that can only use the KDS endpoints (legacy roles were admin, cashier, waitress, so this account was probably a cashier); created with a new ID |
+| 10 | Netsanet | waiter (8), completed 1 | waitress |
+| 11 | Addisu | waiter | waitress |
+| 12 | Netsi | waiter | waitress |
+| 13 | Abelx | waiter, completed 1, receipt sender | waitress |
+| 15 | Bilal | waiter | waitress |
+
+IDs 2, 5, 7, 8, 9, 14 and 16 never appear. They are probably deleted or unused accounts, and are not created. All rebuilt accounts start **inactive with no PIN**. **None of them is admin (decided).** A one-time bootstrap command creates a **new admin account** with its own PIN. That admin then sets PINs for everyone else through the normal admin screen.
+
+`staff.name` is unique in the new schema. IDs 6 and 17 are **two different people named Belete (decided)**. The import keeps both, and names ID 17 `Belete (17)`. The admin can rename it to something staff recognise.
+
+Names in `kds_ready_by` and `ready_by` (for example `test`, `testicle`) are free text and are kept as history. Excluding them from kitchen reports is a decision in section 12.
+
+---
+
+## 6. API: reimplementing the 31 legacy endpoints
+
+Every handler: validates the body with zod; checks the session and role; runs the domain rule in a transaction; returns the legacy JSON shape and legacy error codes. Those codes are what the frontend maps to messages, so they must stay the same. Every POST also needs a CSRF check (6.3).
+
+**Roles:** A = admin, C = cashier, W = waitress, K = any logged-in staff. A new `kitchen` role (5.3) can only call `login`, `logout`, `kds_orders`, `kds_ready` and `kds_recent`.
+
+| Endpoint | Roles | Server rules to add (beyond today's contract) |
+|---|---|---|
+| `login` | public | Lockout by username and IP (`too_many_attempts`). Bcrypt check. Write `login_log`. Create the session. |
+| `logout` | K | Delete the session and log it. |
+| `get_menu` | K | — |
+| `get_orders` | K | **W sees only `waiter_id = self`** (A7). Compute `age_seconds` on the server. Compute `needs_receipt` from `no_receipt_names`. Include `waitress_manual`. |
+| `get_completed` | K | W scoped (A7). Limit to the current day or a cursor, instead of the full list every 5 seconds (A18). |
+| `get_requests`, `clear_request` | A, C | — |
+| `get_waiters` | A, C | Active waitresses only. |
+| `waitress_manual_toggle` | A, C | Writes setting `waitress_manual_order`. |
+| `no_receipt_names` | GET K, POST A, C | Trim the list and cap its length (`list_too_long`). |
+| `manual_order` | A, C; W only if `waitress_manual_order = 1` | **Look up price and name from `menu_items` by `menu_item_id`; ignore the client price** (A4). Custom items come only from the configured list (section 9). Reject a table with an open order (`table_in_use`, include `table_no` and `waiter_name`). Require a waiter when any waitress is active (`waiter_required`). W orders get `waiter_id = self`. |
+| `update_order` `add_items` | A, C; W if manual on and own order | Same price lookup. Only on pending orders (`order_not_editable`). |
+| `update_order` `remove_item` | A anytime; C within the reject window | Write an `order_events` row. Recompute totals. |
+| `update_order` `update_qty` | A | Write an `order_events` row. |
+| `delete_order` | C within 300 s of `created_at` (server clock); after that A, or C with a valid admin PIN | Admin PIN tries count toward lockout. Set `status = cancelled`, `cancelled_by_id`, `cancelled_at`. Append the auto-log (6.4). |
+| `complete_order` | A, C | **Recompute the total on the server**, compare with `sum(payment_amounts)`, reject if off by more than 0.5 Br (A5). At most 2 methods from the configured list. A bank method needs a receipt row unless the user is admin or the order is in `no_receipt_names`. `tip > 0` requires `tip_waiter`. Store `completed_by_*`. Append the auto-log. |
+| `receipt_upload` | K (W own orders only) | Check type and size (JPG, PNG, WEBP). Use a random filename in the legacy `rc_YYYYMMDD_HHMMSS_<hex>.jpg` format. |
+| `receipt_submit` | W own order | Check a receipt exists for each method. Set `receipt_sent_at` and `receipt_sent_by`. |
+| `receipt_image` | K (W own orders only) | Stream the file from storage with `Cache-Control: private`. |
+| `export_csv` | A, C | Same columns as today (to be set by the first real export; see section 12). Use the report query module. |
+| `reset` | A + master reset PIN | Take a snapshot first, inside the same operation, and refuse if it fails. Then delete orders, items, requests and receipts. Write a log entry. |
+| `toggle_stock`, `toggle_public`, `kds_menu_settings`, `save_menu_item`, `delete_menu_item` | A, C (confirm) | Validate colour hex, price ≥ 0, and image type and size. `delete_menu_item` soft-deletes, so historical items keep their link. |
+| `kds_orders` | K | Pending items not in drink categories, with server-computed `age_seconds` and `wait_seconds`. |
+| `kds_ready` | K | Only on pending orders (`order_not_editable`). Write `kds_log`. Return `order_done`. **New batch form `{order_id, ready: false}`** for recall, in a single transaction (A16). The single-item form is kept for compatibility. |
+| `kds_recent` | K | Recently finished orders, with `can_undo` only while the order is still pending. |
+| `kds_quick_remove` | A | Delete one `kds_log` row and write a log entry. |
+| `staff_manage` | A | Existing error codes. Cannot edit or delete self (`cannot_edit_self`). Cannot delete the last admin. PIN must be 4 to 6 digits and unique (`pin_in_use`). Deactivating someone deletes their sessions. |
+| `login_log_delete` | A | Supports `ids` or `all` with a view filter. |
+| `backup_download` | A | Stream a fresh snapshot in the legacy JSON format (`generated_at` plus `tables`), so the format we imported from stays the backup format. |
+
+### 6.1 Sessions
+
+- Idle timeout: `session_limit_seconds` (300 in the snapshot). Whether that value means idle timeout or something else is not known; this plan treats it as idle timeout (section 12).
+- Every API call refreshes `last_active_at`, which the admin "Last active" column reads.
+- Expired or revoked sessions return `{ok:false, error:'not_authenticated'}`. The legacy pages already reload on that error.
+
+### 6.2 Lockout
+
+Five failed PINs per username, or twenty per IP, within 15 minutes leads to a 15-minute lockout (`too_many_attempts`). The same counter covers admin PIN tries on `delete_order` and `reset`.
+
+### 6.3 CSRF
+
+All state changes are POSTs from the same origin. The plan is a `SameSite=Strict` session cookie plus an `Origin` header check on every POST. This needs no frontend change, so the legacy pages work as they are. React pages also send a header token.
+
+### 6.4 Auto-log
+
+The backup page promises an auto-log line whenever an order is completed or cancelled. Each `complete_order` and `delete_order` appends one JSON line to `storage/backups/autolog-YYYY-MM.jsonl` after the transaction commits.
+
+---
+
+## 7. Pages
+
+| Legacy page | Phase 3 (legacy page, new API) | Final form |
+|---|---|---|
+| `cashier.html` | Served from `public/`, `net.js` removed | React `/cashier` (phase 8) |
+| `kds.html` | Same | React `/kds` |
+| `index.html` (public menu) | Replaced in phase 6 by a server-rendered page reading `menu_items` where `show_public` and `in_stock` are set | `/menu`, with `index.html` rewritten to it |
+| `lock.html` (QR gate) | Kept | Validate `key` against a rotated `scan_key` on the server, and set a short-lived table cookie |
+| `report.html`, `kds_report.html`, `receipts_report.html` | Rebuilt as server components (phase 6); they were PHP-rendered and have no data in the zip | Same, with the legacy JS filters ported |
+| `admin.html`, `backup.html` | Rebuilt as server components (phase 6) | Same |
+
+The report pages are rebuilt from their headings, columns and summary cards (audit section 2). Their numbers are checked against the per-day fixtures from 5.2.
+
+---
+
+## 8. Fixes carried into the port
+
+| Ref | Fix | Where |
+|---|---|---|
+| A2 | Remove `net.js`; add a test that fails if any served page references it | phase 2 |
+| A4, A5 | Server-side prices and totals | `domain/orders`, `domain/payments` |
+| A6 | Reject window on the server clock | `domain/orders` |
+| A7 | Waitress scoping in every query that returns orders or receipts | `domain/*`, contract tests per role |
+| A8 | Role table (section 6) enforced by one guard | `server/auth` |
+| A9 | Lockout | `server/auth` |
+| A10 | Master reset only with snapshot, PIN, and log | `domain/reset` |
+| A11 | QR key checked on the server; rotate `scan_key` | phase 6 |
+| A12 | Self-host fonts, Font Awesome, `html5-qrcode` (npm) and the alert sound | phase 3 (legacy pages) |
+| A13 | React rendering replaces the `innerHTML` templates | phase 8 |
+| A14 | Apostrophe bug: in the legacy page, change the menu buttons to `data-*` attributes and event delegation (small change to `cashier.js`) | phase 3 |
+| A15 | Role enum includes `waitress` from the start | schema |
+| A16 | Batch recall in `kds_ready` | phase 4, plus a small change to `kds.js` |
+| A17 | 8-second timeout in `kds.js` `api()`, so a hung request cannot freeze the screen | phase 3 |
+| A18 | SSE instead of polling; capped `get_completed` | phase 7 |
+| A19 | Times returned with offsets | all handlers |
+
+Phase 3 changes to legacy JS are kept small and listed. Everything larger waits for the React conversion.
+
+---
+
+## 9. Hard-coded business rules moved into settings
+
+| Rule | Where it is today | New home |
+|---|---|---|
+| Category order: Chaofan, Hotdog & Steak, Drinks, Extras | `cashier.js` | `menu_categories` table with `sort_order` and `sends_to_kitchen` |
+| Drinks never go to the kitchen (regex `/drink|beverage/i`) | `cashier.js` | `menu_categories.sends_to_kitchen` |
+| Custom items: Foil Paper 40 Br, Take-away Bag 30 Br | `cashier.html` | `custom_items` setting (name, price), validated by `manual_order` |
+| Payment methods: Cash, CBE, Telebirr, Hiyaw; bank methods need a receipt | HTML and `isBankMethod` | `payment_methods` setting (name, icon, needs_receipt) |
+| Delivery names that skip receipts: Beu, Lomi | setting `no_receipt_names` | unchanged |
+| Reject window 300 s | `cashier.js` | `reject_window_seconds` setting, sent to the client |
+| Currency "Br", phone numbers, social links | HTML | `business_profile` setting |
+
+The import creates these settings with the current values. Behaviour stays the same on day one.
+
+---
+
+## 10. Phases
+
+Each phase ends with its acceptance check passing. Phases run in order; within a phase, the listed items can run in parallel.
+
+| # | Phase | Delivers | Done when |
+|---|---|---|---|
+| 0 | Decisions | Answers to section 12 | Every blocking item in section 12 has an answer |
+| 1 | Foundation **(done 2026-12-21)** | Next.js app, Drizzle schema and migrations, `import-snapshot`, `verify-import`, settings from section 9 | Import runs from scratch and every check in 5.2 passes. Result: all 15 checks pass, 87 days of totals identical. Run with `npm run db:import -- <snapshot.json> <receipts-folder>` and `npm run db:verify -- <snapshot.json>` |
+| 2 | Auth **(done 2026-12-21)** | Staff bootstrap, sessions, lockout, roles, CSRF, login log; `net.js` removed | Contract tests for login, logout, lockout, expiry and deactivation pass. Result: `login` and `logout` live behind the `api/<name>.php` rewrite (checked on a built server); all tests pass; `net.js` is not in the project and a test fails if a served page references it. Create the first admin with `npm run staff:bootstrap -- --name <name>` (below) |
+| 3 | Legacy pages online | Rewrites, read endpoints (`get_menu`, `get_orders`, `get_completed`, `get_requests`, `get_waiters`, `kds_orders`, `kds_recent`, `receipt_image`); self-hosted assets; small JS fixes (A14, A17) | Cashier and KDS pages load real data with no console errors; role-scoping tests pass |
+| 4 | Writes | All remaining endpoints in section 6 | Contract test for every endpoint and every legacy error code; Playwright runs the full cashier → kitchen → waitress receipt → complete flow against the legacy pages |
+| 5 | Files and backups | Receipt and menu image storage, `backup_download`, auto-log, snapshot before reset | A downloaded backup can be re-imported with `import-snapshot` and passes `verify-import` |
+| 6 | Server-rendered pages | Daily, kitchen and receipts reports, admin, backups page, public menu, QR gate | Report numbers match the per-day fixtures for at least 10 sample days; CSV matches the daily report |
+| 7 | Realtime | SSE stream for orders, KDS and requests, with polling kept as fallback | Two cashier tabs and one KDS see a change within 1 second; no polling while SSE is connected |
+| 8 | React conversion | `/cashier`, `/kds` in React, on `/api/v1`, legacy pages removed | Same Playwright flows pass against the React pages |
+| 9 | Go-live | Deployment on the restaurant machine over HTTPS, fresh import, PINs set, `scan_key` rotated, new QR codes printed | Staff complete a full service day; first backup taken and verified |
+
+### Phase 2 notes: bootstrap and auth settings
+
+**Create the first admin** (the imported accounts are all inactive with no PIN):
+
+```
+npm run staff:bootstrap -- --name "<name>" [--force] [--db <file>]
+```
+
+- The PIN is read from stdin, never from the command line: type it at the hidden prompt (asked twice), or pipe it in with `printf '%s' "$PIN" | npm run staff:bootstrap -- --name Owner`. Keep it out of shell history.
+- It refuses if the name is taken (any case), if the PIN is not 4 to 6 digits or is used by another active account, or if an active admin already exists. `--force` allows an additional admin.
+- The database is `--db`, else `DATABASE_PATH`, else `data/origin.db`. Migrations are applied first.
+
+**Environment variables**
+
+| Variable | Meaning |
+|---|---|
+| `DATABASE_PATH` | SQLite file (default `data/origin.db`). Opened and migrated on the first request. |
+| `TRUST_PROXY=true` | Set when a reverse proxy sits in front. The client IP is then the last `X-Forwarded-For` entry. Without it the app has no client address, so only the per-username lockout applies and `login_log.ip` is empty. |
+| `APP_ORIGIN` | Comma-separated extra origins allowed to send POSTs, for example `https://pos.example`. The request's own host is always allowed. |
+
+The session cookie is `Secure` when `NODE_ENV=production`, so the app must be served over HTTPS (already a go-live requirement). Error statuses: `not_authenticated` and `invalid_login` 401, `not_allowed` and `bad_origin` 403, `too_many_attempts` 429; the legacy pages read the JSON body whatever the status.
+
+---
+
+## 11. Testing
+
+- **Import tests:** the checks in 5.2, run in CI against a reduced fixture cut from the snapshot (the full snapshot is a secret and stays out of git).
+- **Contract tests:** for each of the 31 endpoints, one test per role per main path, plus each legacy error code. These lock the JSON shapes the legacy pages need.
+- **Domain unit tests:** price lookup, totals and splits (including the 0.5 Br tolerance), reject window edges (299 s and 301 s), receipt requirement matrix, table-in-use, KDS `order_done`.
+- **Report fixtures:** per-day totals computed directly from the snapshot are the expected values for the report and CSV tests.
+- **End to end (Playwright):** cashier manual order → kitchen marks ready → waitress uploads receipt → cashier completes with a split payment → report shows it. Run against the legacy pages in phase 4 and against React in phase 8.
+- **Security tests:** a waitress cannot read another waitress's order or receipt; a cashier cannot call admin endpoints; client-sent prices are ignored; a POST from another origin is rejected; deactivation ends a live session.
+
+---
+
+## 12. Decisions needed
+
+Blocking (phase 0):
+
+1. ~~License~~ **Decided:** the user is the owner and has the right to port and deploy (2026-12-21).
+2. ~~Staff~~ **Decided:** a new admin account is created at bootstrap; Abel and Elias stay cashiers; IDs 6 and 17 are two people. Still to confirm, but not blocking: the other roles in 5.3 and the kitchen-only role for the "Kitchen" account (default: as proposed).
+3. ~~Data gap~~ **Decided:** go live from the 2026-12-18 11:00 snapshot. Orders after that are not carried over.
+
+Non-blocking (defaults apply unless changed):
+
+4. Who manages the menu: admin only, or admin and cashier? Default: both, as in the current UI.
+5. `session_limit_seconds = 300`: default treats it as a 5-minute idle timeout. A kitchen screen would then need its own longer session (default 12 hours).
+6. Test names in kitchen history (`test`, `testicle`): keep as history but exclude from kitchen reports by default.
+7. `table_no` normalisation (`KLIK` vs `Klik`, `LOMI` vs `Lomi`): default is to keep raw values and group case-insensitively in reports.
+8. The 8 menu items with lost photos: default is no photo until re-uploaded.
+9. The 9 orders pending in the snapshot: default is to import as pending and let a cashier close or reject them. Eight are from the morning of the export. **#11012 (table 30, waitress Abelx) was opened 2026-12-05 and never closed**, so it is probably abandoned.
+10. Hosting: default is the restaurant's own machine with a local HTTPS certificate. A cloud host would need a database other than SQLite.
+
+---
+
+## 13. Risks
+
+| Risk | Mitigation |
+|---|---|
+| A rule the PHP enforced that the frontend never shows | Contract tests built from every legacy error code; a supervised first service day; staff feedback loop in week one |
+| Report numbers differ from what staff are used to | Fixture checks against the snapshot; the CSV keeps the legacy columns |
+| Staff locked out at go-live | PINs set in a session before the first shift; admin bootstrap command documented |
+| Data lost after the snapshot date | Accepted (decision 3). Tell staff and the owner before go-live that history ends 2026-12-18 11:00 |
+| SQLite file corruption or disk loss | Nightly snapshot to a second disk plus auto-log; restore tested in phase 5 |
+| Camera features fail without HTTPS | HTTPS is a go-live requirement, tested on the actual tablets |

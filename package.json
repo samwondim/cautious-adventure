@@ -15,7 +15,8 @@
     "test": "vitest run",
     "db:generate": "drizzle-kit generate",
     "db:import": "tsx scripts/import-snapshot.ts",
-    "db:verify": "tsx scripts/verify-import.ts"
+    "db:verify": "tsx scripts/verify-import.ts",
+    "staff:bootstrap": "tsx scripts/bootstrap-admin.ts"
   },
   "dependencies": {
     "bcryptjs": "^3.0.3",
