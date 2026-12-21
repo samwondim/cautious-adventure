@@ -23,6 +23,8 @@ import { notify } from './notify';
  */
 export function ConfirmDialog({
   trigger,
+  open: controlledOpen,
+  onOpenChange,
   title,
   description,
   confirmLabel,
@@ -30,7 +32,10 @@ export function ConfirmDialog({
   onConfirm,
   successMessage,
 }: {
-  trigger: ReactNode;
+  /** The button that opens the dialog. Leave it out and pass `open` and `onOpenChange` to open it from a menu item. */
+  trigger?: ReactNode;
+  open?: boolean;
+  onOpenChange?: (open: boolean) => void;
   title: string;
   description: ReactNode;
   confirmLabel: string;
@@ -38,7 +43,12 @@ export function ConfirmDialog({
   onConfirm: () => Promise<ActionResult>;
   successMessage?: string;
 }) {
-  const [open, setOpen] = useState(false);
+  const [ownOpen, setOwnOpen] = useState(false);
+  const open = controlledOpen ?? ownOpen;
+  const setOpen = (next: boolean) => {
+    setOwnOpen(next);
+    onOpenChange?.(next);
+  };
   const [busy, setBusy] = useState(false);
   const [error, setError] = useState<string | null>(null);
 
@@ -72,7 +82,7 @@ export function ConfirmDialog({
         if (!next) setError(null);
       }}
     >
-      <AlertDialogTrigger asChild>{trigger}</AlertDialogTrigger>
+      {trigger && <AlertDialogTrigger asChild>{trigger}</AlertDialogTrigger>}
       <AlertDialogContent>
         <AlertDialogHeader>
           <AlertDialogTitle className="font-display text-lg font-medium tracking-[0.04em] uppercase">{title}</AlertDialogTitle>

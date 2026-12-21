@@ -135,7 +135,15 @@ export async function manageStaff(app: AppContext, actor: SessionStaff, input: S
   return {};
 }
 
-export type LoginLogDelete = { ids: number[] } | { all: true; view: 'all' | 'login' | 'failed' };
+export type LoginLogView = 'all' | 'login' | 'failed';
+
+/** The rows of a login-monitor view: "Everything", "Logins & logouts" and "Failed attempts". Deleting a view deletes exactly what it shows. */
+export function loginLogFilter(view: LoginLogView) {
+  if (view === 'all') return undefined;
+  return view === 'failed' ? eq(loginLog.event, 'failed') : inArray(loginLog.event, ['login', 'logout']);
+}
+
+export type LoginLogDelete = { ids: number[] } | { all: true; view: LoginLogView };
 
 /** Delete login-monitor rows, by id or by view. Returns how many were removed. */
 export function deleteLoginLog(app: AppContext, input: LoginLogDelete): number {
@@ -143,7 +151,7 @@ export function deleteLoginLog(app: AppContext, input: LoginLogDelete): number {
     if (input.ids.length === 0) return 0;
     return app.db.delete(loginLog).where(inArray(loginLog.id, input.ids)).run().changes;
   }
-  // `login` and `failed` match the event of the same name. `all` is every row.
-  const where = input.view === 'all' ? undefined : eq(loginLog.event, input.view);
+  // The monitor's views (see `loginLogFilter`): `login` is logins and logouts, `failed` is failed attempts, `all` is every row.
+  const where = loginLogFilter(input.view);
   return app.db.delete(loginLog).where(where).run().changes;
 }

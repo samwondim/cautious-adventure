@@ -523,7 +523,7 @@ The legacy pages show an unknown code as raw text. Add friendly messages to `USE
 - **Quantity events.** `qty_reduced` stores the reduction (old minus new) in `quantity` and its value in `value_cents`.
 - **Kitchen flag.** A new menu item gets `kds_enabled` from its category (`sends_to_kitchen`). An item whose category row is missing is not vetoed by it.
 - **Staff names.** Names are unique ignoring case. Deleting an account renames it to `<name> [deleted <id>]`, so the name can be used again (past orders keep their own copy). Resetting a PIN does not log the person out.
-- **Login monitor.** `login_log_delete` with `view: 'login'` deletes `login` events only, `'failed'` deletes `failed` events only, `'all'` deletes every row. The page's exact view definition is not known; this deletes the least.
+- **Login monitor.** `login_log_delete` with `view: 'failed'` deletes `failed` events only and `'all'` deletes every row. (Phase 4 made `'login'` delete `login` events only; phase 6 changed it to `login` and `logout`, the same rows the "Logins & logouts" view shows, see section 19.)
 - **Last admin.** A logged-in admin is always an active admin, so `cannot_delete_admin` is only reachable through the domain function (tested there); the guard stays as defence in depth. `cannot_edit_self` covers deactivating and deleting yourself. There is no role-change action, so there is no demotion to guard.
 - **Admin-PIN lockout** is keyed per cashier (`adminpin:<id>`, 5 tries in 15 minutes), so one cashier's wrong guesses never lock another.
 - **`menu_image`** is public, found only through the database row, cached for a year (the `v` parameter is the file name and changes with each photo). Photos live in `<storageDir>/menu/`.

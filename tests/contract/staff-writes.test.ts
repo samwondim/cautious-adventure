@@ -241,12 +241,12 @@ describe('login_log_delete', () => {
     expect(remaining()).toEqual([]);
   });
 
-  it('deletes only the failed rows for the "failed" view, and only the login rows for the "login" view', async () => {
+  it('deletes only the failed rows for the "failed" view, and the login and logout rows for the "login" view', async () => {
     seedLog();
     expect((await del({ all: true, view: 'failed' })).body.deleted).toBe(2);
     expect(remaining()).toEqual(['login', 'logout', 'login']);
-    expect((await del({ all: true, view: 'login' })).body.deleted).toBe(2);
-    expect(remaining()).toEqual(['logout']);
+    expect((await del({ all: true, view: 'login' })).body.deleted).toBe(3);
+    expect(remaining()).toEqual([]);
   });
 
   it('treats a missing view as "all"', async () => {

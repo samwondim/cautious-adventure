@@ -20,8 +20,9 @@ const nextConfig: NextConfig = {
       { source: '/report.html', destination: '/reports/daily' },
       { source: '/kds_report.html', destination: '/reports/kitchen' },
       { source: '/receipts_report.html', destination: '/reports/receipts' },
-      // Still being rebuilt: these show a placeholder until their page is built.
-      ...['admin', 'backup'].map((page) => ({
+      { source: '/admin.html', destination: '/admin/staff' },
+      // Still being rebuilt: this shows a placeholder until its page is built.
+      ...['backup'].map((page) => ({
         source: `/${page}.html`,
         destination: '/coming-soon',
       })),
