@@ -69,7 +69,7 @@ describe('CSRF: Origin check on state-changing requests', () => {
 
 describe('legacy routing', () => {
   it('returns 404 JSON for an unknown endpoint, including prototype names', async () => {
-    for (const name of ['nope', 'get_orders', 'constructor', '__proto__', 'toString', '../login']) {
+    for (const name of ['nope', 'manual_order', 'constructor', '__proto__', 'toString', '../login']) {
       const res = await callLegacy(name);
       expect(res.status).toBe(404);
       expect(res.body).toEqual({ ok: false, error: 'not_found' });

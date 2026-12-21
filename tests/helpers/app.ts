@@ -63,6 +63,8 @@ interface CallOptions {
   referer?: string;
   ip?: string;
   headers?: Record<string, string>;
+  /** Query string without the `?`, for example `id=3`. */
+  query?: string;
 }
 
 export function legacyRequest(name: string, opts: CallOptions = {}): Request {
@@ -73,7 +75,7 @@ export function legacyRequest(name: string, opts: CallOptions = {}): Request {
   if (opts.cookie) headers.set('cookie', opts.cookie);
   if (opts.ip) headers.set('x-forwarded-for', opts.ip);
   const method = opts.method ?? 'POST';
-  return new Request(`${ORIGIN}/api/legacy/${name}`, {
+  return new Request(`${ORIGIN}/api/legacy/${name}${opts.query ? `?${opts.query}` : ''}`, {
     method,
     headers,
     body: method === 'GET' ? undefined : typeof opts.body === 'string' ? opts.body : JSON.stringify(opts.body ?? {}),
@@ -93,6 +95,13 @@ export async function callLegacy(name: string, opts: CallOptions = {}): Promise<
   const handler = (opts.method ?? 'POST') === 'GET' ? legacyGet : legacyPost;
   const res = await handler(req, { params: Promise.resolve({ name }) });
   return { status: res.status, body: (await res.json()) as Record<string, unknown>, setCookie: res.headers.get('set-cookie'), headers: res.headers };
+}
+
+/** Like `callLegacy`, but returns the raw Response (images, streams). */
+export async function callLegacyRaw(name: string, opts: CallOptions = {}): Promise<Response> {
+  const req = legacyRequest(name, opts);
+  const handler = (opts.method ?? 'POST') === 'GET' ? legacyGet : legacyPost;
+  return handler(req, { params: Promise.resolve({ name }) });
 }
 
 export const loginCall = (username: string, pin: string, opts: CallOptions = {}) =>

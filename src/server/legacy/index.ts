@@ -6,11 +6,32 @@
 import { isSameOrigin, isStateChanging } from '../auth/csrf';
 import { jsonError } from '../auth/http';
 import type { AppContext } from '../context';
+import { clear_request } from './clear_request';
+import { get_completed } from './get_completed';
+import { get_menu } from './get_menu';
+import { get_orders } from './get_orders';
+import { get_requests } from './get_requests';
+import { get_waiters } from './get_waiters';
+import { kds_orders } from './kds_orders';
+import { kds_recent } from './kds_recent';
 import { login } from './login';
 import { logout } from './logout';
+import { receipt_image } from './receipt_image';
 import type { LegacyEndpoint, LegacyMethod } from './types';
 
-export const endpoints: Readonly<Record<string, LegacyEndpoint>> = { login, logout };
+export const endpoints: Readonly<Record<string, LegacyEndpoint>> = {
+  login,
+  logout,
+  get_menu,
+  get_orders,
+  get_completed,
+  get_requests,
+  clear_request,
+  get_waiters,
+  kds_orders,
+  kds_recent,
+  receipt_image,
+};
 
 export async function dispatchLegacy(app: AppContext, req: Request, name: string): Promise<Response> {
   if (!/^[a-z0-9_]+$/.test(name) || !Object.hasOwn(endpoints, name)) return jsonError('not_found');

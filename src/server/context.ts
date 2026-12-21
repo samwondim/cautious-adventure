@@ -14,6 +14,8 @@ export interface AppConfig {
   allowedOrigins: string[];
   /** Mark the session cookie `Secure`. On in production, because the app must be served over HTTPS. */
   secureCookies: boolean;
+  /** Folder holding `receipts/` (and later `menu/`, `backups/`). Never inside `public/`. */
+  storageDir: string;
 }
 
 export interface AppContext {
@@ -30,6 +32,7 @@ export function configFromEnv(env: Record<string, string | undefined> = process.
       .map((s) => s.trim())
       .filter(Boolean),
     secureCookies: env.NODE_ENV === 'production',
+    storageDir: env.STORAGE_DIR?.trim() || 'storage',
   };
 }
 
