@@ -127,6 +127,8 @@ missing_fields: 'Please fill in the name and a price (0 is allowed for a free it
 bad_dates: 'Choose a valid start and end date.',
 range_too_long: 'Choose a date range of at most 366 days.',
 bad_origin: 'This request came from an unexpected page. Open the cashier page again and retry.',
+snapshot_failed: 'The backup could not be saved, so nothing was changed. Please tell the admin.',
+reset_not_configured: 'No master reset PIN is set up on the server yet. Nothing was changed.',
 method_not_allowed: 'That action is not available. Refresh the page and try again.',
 server_error: 'Something went wrong on the server. Please try again.'
 };
