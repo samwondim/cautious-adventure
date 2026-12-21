@@ -37,6 +37,7 @@ import { staff_manage } from './staff_manage';
 import { login_log_delete } from './login_log_delete';
 import { export_csv } from './export_csv';
 import { backup_download } from './backup_download';
+import { reset } from './reset';
 import type { LegacyEndpoint, LegacyMethod } from './types';
 
 export const endpoints: Readonly<Record<string, LegacyEndpoint>> = {
@@ -71,6 +72,7 @@ export const endpoints: Readonly<Record<string, LegacyEndpoint>> = {
   login_log_delete,
   export_csv,
   backup_download,
+  reset,
 };
 
 export async function dispatchLegacy(app: AppContext, req: Request, name: string): Promise<Response> {
