@@ -44,6 +44,11 @@ export function idleTimeoutSeconds(db: Db, role: StaffRole): number {
 
 // ---- cookies -------------------------------------------------------------
 
+/** A cookie value is only looked up when it has the shape of a token we issued. */
+export function isSessionToken(value: string | null | undefined): value is string {
+  return typeof value === 'string' && TOKEN_PATTERN.test(value);
+}
+
 export function readSessionToken(req: Request): string | null {
   const header = req.headers.get('cookie');
   if (!header) return null;
@@ -110,8 +115,12 @@ export interface Authenticated {
  * lapse up to that interval earlier than the exact idle limit, never later.
  */
 export function authenticate(app: AppContext, req: Request): Authenticated | null {
-  const token = readSessionToken(req);
-  if (!token) return null;
+  return authenticateToken(app, readSessionToken(req));
+}
+
+/** The same check for a token read some other way, for example from `cookies()` in a page or a Server Action. */
+export function authenticateToken(app: AppContext, token: string | null | undefined): Authenticated | null {
+  if (!isSessionToken(token)) return null;
   const id = hashToken(token);
   const { db } = app;
   const row = db

@@ -1,0 +1,101 @@
+/*
+ * Origin design tokens (PORT_PLAN.md section 18.3.3). This is the only file with colour values.
+ * Components and pages use the Tailwind names mapped below (`bg-card`, `text-muted`, `ring-accent`),
+ * never a raw hex value. `tests/unit/contrast.test.ts` reads this file and checks the contrast of
+ * every text and background pair in both themes, so a colour change cannot quietly break readability.
+ *
+ * The theme comes from the `data-theme` attribute on <html>, set on the server from the `origin_theme` cookie.
+ */
+
+:root,
+[data-theme='dark'] {
+  color-scheme: dark;
+  --bg: #0a0a0a;
+  --bg-2: #111111;
+  --hover: #161616;
+  --line: #262626;
+  --line-2: #1c1c1e;
+  --text: #fafafa;
+  --muted: #9a9a9a;
+  --muted-2: #7a7a7a;
+  --accent: #c5b395;
+  --on-accent: #000000;
+  --overlay: rgb(0 0 0 / 0.7);
+  --card-shadow: none;
+
+  --ok: #2ecc71;
+  --ok-bg: #12261a;
+  --ok-line: #1f4a30;
+  --ok-ink: #2ecc71;
+  --err: #d9534f;
+  --err-bg: #2d1615;
+  --err-line: #5a2523;
+  --err-ink: #ee7a76;
+  --warn: #ffc371;
+  --warn-bg: #2a2012;
+  --warn-line: #5a4720;
+  --warn-ink: #ffc371;
+}
+
+[data-theme='light'] {
+  color-scheme: light;
+  --bg: #f5f5f5;
+  --bg-2: #ffffff;
+  --hover: #efeeea;
+  --line: rgb(20 20 20 / 0.16);
+  --line-2: rgb(20 20 20 / 0.08);
+  --text: #1a1a1e;
+  --muted: #55555c;
+  --muted-2: #6b6b72;
+  --accent: #7a6440;
+  --on-accent: #ffffff;
+  --overlay: rgb(20 20 20 / 0.45);
+  --card-shadow: 0 1px 2px rgb(20 20 20 / 0.06), 0 4px 14px rgb(20 20 20 / 0.04);
+
+  --ok: #1e8e4e;
+  --ok-bg: #e6f4ec;
+  --ok-line: #b5dcc6;
+  --ok-ink: #1a1a1e; /* light mode: the badge label stays text, only the dot is coloured */
+  --err: #b33a36;
+  --err-bg: #fbeceb;
+  --err-line: #efc3c1;
+  --err-ink: #1a1a1e;
+  --warn: #8f602d;
+  --warn-bg: #fbf1e2;
+  --warn-line: #ecd3a8;
+  --warn-ink: #1a1a1e;
+}
+
+@theme inline {
+  --color-page: var(--bg);
+  --color-card: var(--bg-2);
+  --color-hover: var(--hover);
+  --color-line: var(--line);
+  --color-line-2: var(--line-2);
+  --color-fg: var(--text);
+  --color-muted: var(--muted);
+  --color-muted-2: var(--muted-2);
+  --color-accent: var(--accent);
+  --color-on-accent: var(--on-accent);
+  --color-overlay: var(--overlay);
+  --color-ok: var(--ok);
+  --color-ok-bg: var(--ok-bg);
+  --color-ok-line: var(--ok-line);
+  --color-ok-ink: var(--ok-ink);
+  --color-err: var(--err);
+  --color-err-bg: var(--err-bg);
+  --color-err-line: var(--err-line);
+  --color-err-ink: var(--err-ink);
+  --color-warn: var(--warn);
+  --color-warn-bg: var(--warn-bg);
+  --color-warn-line: var(--warn-line);
+  --color-warn-ink: var(--warn-ink);
+
+  --font-display: var(--font-oswald), 'Oswald', 'Arial Narrow', sans-serif;
+  --font-sans: system-ui, -apple-system, 'Segoe UI', Roboto, 'Helvetica Neue', Arial, sans-serif;
+
+  --radius-control: 8px;
+  --radius-card: 12px;
+  --radius-badge: 6px;
+  --shadow-card: var(--card-shadow);
+}

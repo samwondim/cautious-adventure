@@ -7,7 +7,7 @@ import { loginLog, sessions, staff, type StaffRole } from '../../db/schema';
 import type { AppContext } from '../context';
 import { beginAttempt, clearAttempts, ipAttemptKey, releaseAttempts, userAttemptKey, type AttemptKey } from './lockout';
 import { getDummyHash, verifyPin } from './pin';
-import { createSession, deleteSession, type NewSessionMeta } from './sessions';
+import { createSession, deleteSession, hashToken, isSessionToken, type NewSessionMeta } from './sessions';
 
 export type LoginResult =
   | { ok: true; role: StaffRole; name: string; token: string }
@@ -89,4 +89,24 @@ export function logoutSession(app: AppContext, sessionId: string, meta: NewSessi
     .get();
   deleteSession(app.db, sessionId);
   if (row) writeLog(app, { event: 'logout', staffId: row.id, username: row.name }, meta);
+}
+
+export type SignIn =
+  | { ok: true; role: StaffRole; name: string; token: string }
+  | { ok: false; error: 'invalid_login' }
+  | { ok: false; error: 'too_many_attempts'; retryAfterSeconds: number };
+
+/**
+ * The one sign-in used by the legacy `login` endpoint and by the `/login` page: lockout, PIN check, log line and
+ * the new session. A fresh login replaces whatever session the browser still held (`previousToken`).
+ */
+export async function signIn(
+  app: AppContext,
+  input: { username: string; pin: string },
+  meta: NewSessionMeta,
+  previousToken: string | null,
+): Promise<SignIn> {
+  const result = await loginStaff(app, input, meta);
+  if (result.ok && isSessionToken(previousToken)) deleteSession(app.db, hashToken(previousToken));
+  return result;
 }

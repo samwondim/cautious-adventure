@@ -36,14 +36,23 @@ const IPV6 = /^[0-9a-f:.]+$/i;
  * per-username lockout applies.
  */
 export function clientIp(app: AppContext, req: Request): string | null {
+  return clientIpFromHeaders(app, req.headers);
+}
+
+/** `clientIp` for code that has request headers but no `Request` (pages and Server Actions). */
+export function clientIpFromHeaders(app: AppContext, headers: Headers): string | null {
   if (!app.config.trustProxy) return null;
-  const forwarded = req.headers.get('x-forwarded-for')?.split(',').pop()?.trim() || req.headers.get('x-real-ip')?.trim();
+  const forwarded = headers.get('x-forwarded-for')?.split(',').pop()?.trim() || headers.get('x-real-ip')?.trim();
   if (!forwarded || forwarded.length > 45) return null;
   return IPV4.test(forwarded) || (forwarded.includes(':') && IPV6.test(forwarded)) ? forwarded : null;
 }
 
 export function userAgent(req: Request): string | null {
-  return req.headers.get('user-agent')?.slice(0, 255) || null;
+  return userAgentFromHeaders(req.headers);
+}
+
+export function userAgentFromHeaders(headers: Headers): string | null {
+  return headers.get('user-agent')?.slice(0, 255) || null;
 }
 
 /** Parse a JSON body; null when it is missing or malformed. */
