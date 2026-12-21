@@ -3,9 +3,16 @@ import type { NextConfig } from 'next';
 const nextConfig: NextConfig = {
   // better-sqlite3 is a native module: keep it out of the server bundle.
   serverExternalPackages: ['better-sqlite3'],
-  // The legacy pages call `api/<name>.php`; serve those from the new handlers.
   async rewrites() {
-    return [{ source: '/api/:name.php', destination: '/api/legacy/:name' }];
+    return [
+      // The legacy pages call `api/<name>.php`; serve those from the new handlers.
+      { source: '/api/:name.php', destination: '/api/legacy/:name' },
+      // The cashier page links to these pages. They return in phase 6; until then they show a placeholder.
+      ...['report', 'kds_report', 'receipts_report', 'admin', 'backup'].map((page) => ({
+        source: `/${page}.html`,
+        destination: '/coming-soon',
+      })),
+    ];
   },
 };
 
