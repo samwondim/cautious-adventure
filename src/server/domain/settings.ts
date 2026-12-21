@@ -1,7 +1,78 @@
 import { eq } from 'drizzle-orm';
-import type { Db } from '../../db/client';
+import type { Executor } from './tx';
 import { settings } from '../../db/schema';
+import { DEFAULT_SETTINGS } from '../import/defaults';
 
-export function getSetting(db: Db, key: string): string | null {
+export function getSetting(db: Executor, key: string): string | null {
   return db.select({ v: settings.value }).from(settings).where(eq(settings.key, key)).get()?.v ?? null;
+}
+
+export function setSetting(db: Executor, key: string, value: string): void {
+  db.insert(settings).values({ key, value }).onConflictDoUpdate({ target: settings.key, set: { value } }).run();
+}
+
+export const DEFAULT_REJECT_WINDOW_SECONDS = 300;
+
+/** Seconds a cashier may still reject an order or remove an item after it was placed. */
+export function rejectWindowSeconds(db: Executor): number {
+  const raw = getSetting(db, 'reject_window_seconds')?.trim();
+  const n = raw ? Number(raw) : NaN;
+  return Number.isInteger(n) && n >= 0 ? n : DEFAULT_REJECT_WINDOW_SECONDS;
+}
+
+export interface PaymentMethod {
+  name: string;
+  needsReceipt: boolean;
+}
+
+/** The configured payment methods. A missing or unreadable setting falls back to the legacy four. */
+export function paymentMethods(db: Executor): PaymentMethod[] {
+  const parse = (raw: unknown): PaymentMethod[] | null => {
+    if (!Array.isArray(raw)) return null;
+    const out: PaymentMethod[] = [];
+    for (const m of raw) {
+      if (typeof m !== 'object' || m === null || typeof (m as { name?: unknown }).name !== 'string') return null;
+      out.push({ name: (m as { name: string }).name, needsReceipt: (m as { needs_receipt?: unknown }).needs_receipt === true });
+    }
+    return out;
+  };
+  const raw = getSetting(db, 'payment_methods');
+  if (raw) {
+    try {
+      const parsed = parse(JSON.parse(raw));
+      if (parsed) return parsed;
+    } catch {
+      // fall through to the defaults
+    }
+  }
+  return parse(DEFAULT_SETTINGS.payment_methods)!;
+}
+
+export interface CustomItem {
+  name: string;
+  priceCents: number;
+}
+
+/** The configured custom lines (Foil Paper, Take-away Bag). A missing setting falls back to the legacy two. */
+export function customItems(db: Executor): CustomItem[] {
+  const parse = (raw: unknown): CustomItem[] | null => {
+    if (!Array.isArray(raw)) return null;
+    const out: CustomItem[] = [];
+    for (const c of raw) {
+      const e = c as { name?: unknown; price_cents?: unknown };
+      if (typeof e?.name !== 'string' || !Number.isInteger(e.price_cents) || (e.price_cents as number) < 0) return null;
+      out.push({ name: e.name, priceCents: e.price_cents as number });
+    }
+    return out;
+  };
+  const raw = getSetting(db, 'custom_items');
+  if (raw) {
+    try {
+      const parsed = parse(JSON.parse(raw));
+      if (parsed) return parsed;
+    } catch {
+      // fall through to the defaults
+    }
+  }
+  return parse(DEFAULT_SETTINGS.custom_items)!;
 }

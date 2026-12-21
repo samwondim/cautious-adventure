@@ -1,5 +1,6 @@
 import { and, asc, eq, isNull } from 'drizzle-orm';
 import type { AppContext } from '../context';
+import type { Executor } from './tx';
 import { requests, staff } from '../../db/schema';
 
 export function listOpenRequests(app: AppContext): { id: number; type: string; table_no: string }[] {
@@ -23,7 +24,11 @@ export function clearRequest(app: AppContext, id: number): void {
 
 /** Active, not-deleted waitresses, for the "which waitress" picker. */
 export function listWaiters(app: AppContext): { id: number; name: string }[] {
-  return app.db
+  return activeWaitresses(app.db);
+}
+
+export function activeWaitresses(db: Executor): { id: number; name: string }[] {
+  return db
     .select({ id: staff.id, name: staff.name })
     .from(staff)
     .where(and(eq(staff.role, 'waitress'), eq(staff.active, true), isNull(staff.deletedAt)))

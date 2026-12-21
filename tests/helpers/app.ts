@@ -27,7 +27,8 @@ export function createTestApp(config: Partial<AppConfig> = {}): TestApp {
   const app: TestApp = {
     db,
     now: () => new Date(clock.current),
-    config: { ...configFromEnv({}), trustProxy: true, ...config },
+    // Uploads go to a folder inside the temporary test directory, never to the real `storage/`.
+    config: { ...configFromEnv({}), trustProxy: true, storageDir: path.join(dir, 'storage'), ...config },
     clock,
     advance(seconds) {
       clock.current = new Date(clock.current.getTime() + seconds * 1000);
@@ -111,4 +112,15 @@ export const loginCall = (username: string, pin: string, opts: CallOptions = {})
 export function cookieFrom(setCookie: string | null): string {
   if (!setCookie) throw new Error('no Set-Cookie header');
   return setCookie.split(';')[0]!;
+}
+
+/** POST a multipart form (receipt and menu photos). */
+export async function callLegacyForm(name: string, form: FormData, opts: { cookie?: string | null; origin?: string | null } = {}): Promise<LegacyResult> {
+  const headers = new Headers({ host: 'localhost:3000', 'user-agent': 'vitest-agent' });
+  const origin = opts.origin === undefined ? ORIGIN : opts.origin;
+  if (origin) headers.set('origin', origin);
+  if (opts.cookie) headers.set('cookie', opts.cookie);
+  const req = new Request(`${ORIGIN}/api/legacy/${name}`, { method: 'POST', headers, body: form });
+  const res = await legacyPost(req, { params: Promise.resolve({ name }) });
+  return { status: res.status, body: (await res.json()) as Record<string, unknown>, setCookie: res.headers.get('set-cookie'), headers: res.headers };
 }

@@ -10,6 +10,7 @@ import { eq, lt } from 'drizzle-orm';
 import type { Db } from '../../db/client';
 import { sessions, settings, staff, type StaffRole } from '../../db/schema';
 import type { AppContext } from '../context';
+import type { Executor } from '../domain/tx';
 
 export const SESSION_COOKIE = 'origin_session';
 export const DEFAULT_IDLE_SECONDS = 300;
@@ -158,6 +159,6 @@ export function deleteSession(db: Db, sessionId: string): void {
  * Log a staff member out everywhere. `staff_manage` (phase 4) must call this
  * when it deactivates or deletes an account.
  */
-export function deleteSessionsForStaff(db: Db, staffId: number): number {
+export function deleteSessionsForStaff(db: Executor, staffId: number): number {
   return db.delete(sessions).where(eq(sessions.staffId, staffId)).run().changes;
 }

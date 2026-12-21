@@ -17,6 +17,10 @@ import { kds_recent } from './kds_recent';
 import { login } from './login';
 import { logout } from './logout';
 import { receipt_image } from './receipt_image';
+import { manual_order } from './manual_order';
+import { update_order } from './update_order';
+import { delete_order } from './delete_order';
+import { complete_order } from './complete_order';
 import type { LegacyEndpoint, LegacyMethod } from './types';
 
 export const endpoints: Readonly<Record<string, LegacyEndpoint>> = {
@@ -31,6 +35,10 @@ export const endpoints: Readonly<Record<string, LegacyEndpoint>> = {
   kds_orders,
   kds_recent,
   receipt_image,
+  manual_order,
+  update_order,
+  delete_order,
+  complete_order,
 };
 
 export async function dispatchLegacy(app: AppContext, req: Request, name: string): Promise<Response> {
