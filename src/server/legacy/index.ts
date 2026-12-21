@@ -20,6 +20,7 @@ import { receipt_image } from './receipt_image';
 import { manual_order update_order delete_order complete_order receipt_upload receipt_submit toggle_stock toggle_public kds_menu_settings save_menu_item delete_menu_item menu_image waitress_manual_toggle no_receipt_names kds_ready kds_quick_remove } from './manual_order update_order delete_order complete_order receipt_upload receipt_submit toggle_stock toggle_public kds_menu_settings save_menu_item delete_menu_item menu_image waitress_manual_toggle no_receipt_names kds_ready kds_quick_remove';
 import { staff_manage } from './staff_manage';
 import { login_log_delete } from './login_log_delete';
+import { export_csv } from './export_csv';
 import type { LegacyEndpoint, LegacyMethod } from './types';
 
 export const endpoints: Readonly<Record<string, LegacyEndpoint>> = {
@@ -37,6 +38,7 @@ export const endpoints: Readonly<Record<string, LegacyEndpoint>> = {
   manual_order update_order delete_order complete_order receipt_upload receipt_submit toggle_stock toggle_public kds_menu_settings save_menu_item delete_menu_item menu_image waitress_manual_toggle no_receipt_names kds_ready kds_quick_remove,
   staff_manage,
   login_log_delete,
+  export_csv,
 };
 
 export async function dispatchLegacy(app: AppContext, req: Request, name: string): Promise<Response> {
