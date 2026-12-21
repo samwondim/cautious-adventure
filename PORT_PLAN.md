@@ -382,3 +382,101 @@ Non-blocking (defaults apply unless changed):
 | Data lost after the snapshot date | Accepted (decision 3). Tell staff and the owner before go-live that history ends 2026-12-18 11:00 |
 | SQLite file corruption or disk loss | Nightly snapshot to a second disk plus auto-log; restore tested in phase 5 |
 | Camera features fail without HTTPS | HTTPS is a go-live requirement, tested on the actual tablets |
+
+---
+
+## 14. Phase 3 plan: legacy pages on the new API
+
+**Goal:** the existing cashier and kitchen pages run unchanged, as far as possible, against the new backend and the imported data. This proves the API contracts against the real frontend before phase 4 adds the write endpoints.
+
+**Done when:**
+- an admin, a cashier, a waitress and the kitchen account can each log in;
+- each sees the imported pending orders correctly scoped (the 9 pending orders, for example #13197 on table 9 for Netsi);
+- the pages load with no console errors while logged in;
+- every new endpoint has role and scoping contract tests.
+
+### 14.1 What is served from `public/`
+
+| Legacy file | Phase 3 | Why |
+|---|---|---|
+| `cashier.html` / `cashier.js`, `kds.html` / `kds.js`, `assets/` | Served | Their backends arrive in phases 3 and 4 |
+| `net.js` | **Not copied**; its `<script>` tag is removed from every page | It is the auth bypass (A2). The phase 2 guard test starts biting once `public/` exists |
+| `report.html`, `kds_report.html`, `receipts_report.html`, `admin.html`, `backup.html` | Not served; a "coming in phase 6" page answers at those URLs | They were PHP-rendered shells with no data. They are rebuilt in phase 6 |
+| `index.html`, `lock.html` (public menu, QR gate) | Not served yet | Rebuilt in phase 6 with the server-side QR check (A11) |
+
+The legacy files come from `origin.zip`, which is the only copy. They are copied in and committed once, unmodified, as a "vendor drop" commit. The fixes below go in separate commits so the diffs show exactly what changed.
+
+### 14.2 Read endpoints
+
+All of these use `requireStaff` and the legacy JSON shapes from the audit (section 2). Money leaves the server as Birr numbers (`cents / 100`), because the legacy JS does arithmetic on `price`. Times leave as UTC ISO strings, which `new Date()` reads correctly.
+
+| Endpoint | Roles | Server rules |
+|---|---|---|
+| `get_menu` | A, C, W | Items not soft-deleted, in category order. `image` null for now (photos lost) |
+| `get_orders` | A, C, W | Pending orders with items, `receipts[{id, method}]`, `needs_receipt` (from `no_receipt_names` and the payment-method settings), `age_seconds` from the server clock, `waitress_manual`. **Waitress: `waiter_id = self` only** |
+| `get_completed` | A, C, W | Today's completed orders (Addis day) only, not the full history. Waitress scoped |
+| `get_requests` | A, C | Requests not yet cleared |
+| `get_waiters` | A, C | Active waitresses `{id, name}` |
+| `kds_orders` | A, C, kitchen | Pending orders with at least one kitchen item; items with `kds_status` pending or ready, `kds_color`, `wait_seconds` from `kds_sent_at` |
+| `kds_recent` | A, C, kitchen | Orders whose kitchen items all became ready in the last 2 hours, with `ready_at`, `ago_seconds`, and `can_undo` (true while the order is still pending) |
+| `receipt_image` | A, C, W | Looks the file up by receipt `id` in the database (never by a path from the request), streams it from `storage/receipts` with `Cache-Control: private`. Waitress only for her own orders |
+
+`clear_request` is a write but trivial. It moves into phase 3 so the request pills work end to end.
+
+### 14.3 Changes to the legacy pages (small, listed, separate commits)
+
+1. Remove the `net.js` script tag (A2).
+2. **Self-host third-party assets (A12):**
+   - fonts (Oswald, Playfair Display, Roboto Condensed) and Font Awesome 6.4 from npm packages, copied into `public/vendor/`;
+   - `html5-qrcode` from npm (used in phase 6);
+   - the background texture from `transparenttextures.com`;
+   - the alert sound from `assets.mixkit.co`: needs your OK to download it once, or I replace it with a short tone generated in the browser (no file).
+3. **A14, apostrophe bug:** the menu buttons in `cashier.js` use `data-*` attributes and one delegated click handler instead of inline `onclick` with the item name in a string.
+4. **A17, kitchen freeze:** an 8-second `AbortController` timeout in `kds.js` `api()`.
+5. Links to the report, admin and backup pages open the phase 6 placeholder.
+
+Anything bigger waits for the React rebuild.
+
+### 14.4 Backend changes found in the phase 2 review
+
+- **Throttle session writes.** `authenticate` writes `sessions.last_seen_at` and `staff.last_active_at` on every request. A cashier screen polls about 5 endpoints every 4 to 6 seconds, so that is roughly 2 writes per second per screen. Write at most once every 30 seconds. That makes the idle timeout up to 30 seconds less precise, which is acceptable, and needs a test.
+- **Deployment note for phase 9:** per-IP lockout and `login_log.ip` need `TRUST_PROXY=true` behind the HTTPS reverse proxy. HTTPS is required anyway for the camera.
+- **Known limit, accepted:** username lockout lets anyone who knows a username lock that person out for 15 minutes. The admin can see it in the login log.
+
+### 14.5 Tests
+
+- Contract tests per endpoint and role, including waitress scoping, kitchen limits, `receipt_image` refusing another waitress's receipt, and a JSON-shape test listing every field the legacy JS reads.
+- A smoke test against a copy of the real imported database (never `data/origin.db` itself).
+- Browser check of both pages. **Playwright needs a browser download (about 150 MB).** If you don't want that, the check runs manually in the built-in browser pane and Playwright arrives with phase 4.
+
+### 14.6 Order of work
+
+1. Vendor drop commit (legacy files unmodified).
+2. Read endpoints, `clear_request` and session-write throttling, with tests.
+3. Page fixes (14.3), one commit each.
+4. Run both pages logged in as each role on a copy of the real data; fix contract gaps found.
+
+---
+
+## 15. shadcn/ui: where it fits
+
+**Decided (2026-12-21): option C, hybrid.** Phases 3 and 4 keep the legacy pages. shadcn/ui and Tailwind are the design system from phase 6, and cashier and kitchen move to them in phase 8.
+
+shadcn/ui works with Next.js 16, React 19 and Tailwind v4. It can only style pages rendered by React, so it cannot be applied to the legacy HTML pages in phase 3.
+
+| Option | What changes | For | Against |
+|---|---|---|---|
+| **A. Plan as written** | shadcn/ui only in phase 8, when cashier and kitchen move to React | Fastest route to a working system on real data. The real frontend validates the API. No staff retraining at first | Legacy pages restyled twice. shadcn arrives late |
+| **B. Skip legacy pages** | Build cashier and kitchen in React with shadcn/ui now, instead of phases 3 and 8 | No throwaway work on legacy pages. Typed API from the start | `cashier.js` is about 1,100 lines of behaviour (alerts, reject timer, split payments, camera receipts, waitress mode) to rebuild before anything works end to end. A visual redesign means retraining. We lose the check against the real frontend |
+| **C. Hybrid (recommended)** | Phases 3 and 4 as planned. shadcn/ui and Tailwind become the design system from phase 6, for the pages that must be rebuilt anyway (reports, admin, backups, public menu), then cashier and kitchen in phase 8 | shadcn/ui arrives at the first pages that need building, with no duplicated work. Cashier and kitchen stay familiar until the end | Two visual styles side by side during phases 6 to 8 |
+
+Under C, the shadcn theme starts from the legacy palette so the new pages still feel like Origin:
+
+| Legacy | Value | Role |
+|---|---|---|
+| `--brand-tan` | #c5b395 | primary accent |
+| `--danger` | #d9534f | destructive |
+| `--ready-green` | #2ecc71 | success / ready |
+| `--dark-card` | #111 | card background (dark) |
+
+Fonts: Oswald for headings. The pages have both a dark and a light theme, as today.
