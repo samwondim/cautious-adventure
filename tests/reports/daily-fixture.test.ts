@@ -36,7 +36,7 @@ function parseCsv(text: string): string[][] {
   return rows;
 }
 
-// Each test runs the report for up to 89 days against 13,000 orders: slow when the whole suite runs in parallel.
+// Each test runs the report for up to 87 days against 13,000 orders: slow when the whole suite runs in parallel.
 describe.skipIf(!HAVE_REAL_DATA)('daily report against the per-day fixture (real-data copy)', { timeout: 120_000 }, () => {
   let real: ReturnType<typeof openRealData>;
   let fixture: Record<string, DayFixture>;

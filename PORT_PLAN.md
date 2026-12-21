@@ -312,7 +312,7 @@ Each phase ends with its acceptance check passing. Phases run in order; within a
 | 3 | Legacy pages online **(done 2026-12-21)** | Rewrites, read endpoints (`get_menu`, `get_orders`, `get_completed`, `get_requests`, `get_waiters`, `kds_orders`, `kds_recent`, `receipt_image`); self-hosted assets; small JS fixes (A14, A17) | Cashier and KDS pages load real data with no console errors; role-scoping tests pass. Result: 9 read endpoints plus `clear_request` behind the rewrite, session writes throttled to once per 30 s, fonts and icons self-hosted (`npm run vendor:assets`), A14 and A17 fixed, placeholder page for the five phase 6 URLs. Checked on a built server against a copy of the real data (`data/dev/origin-dev.db`) as admin, cashier, waitress and kitchen. The alert sound is still hotlinked. Receipt files are read from `STORAGE_DIR` (default `storage`) |
 | 4 | Writes **(done 2026-12-21)** | All remaining endpoints in section 6 except `reset` and `backup_download` (phase 5) | Contract test for every endpoint and every legacy error code; the full cashier → kitchen → waitress receipt → complete flow. Result: 19 endpoints added (orders, receipts, menu, settings, kitchen, staff, login log, CSV, `menu_image`), all behind the `api/<name>.php` rewrite; the flow runs as an API test (`tests/contract/full-flow.test.ts`) and as a curl run on a built server against a copy of the real data, not in Playwright, because that needs a browser download nobody has approved. Details in section 16 |
 | 5 | Backups **(done 2026-12-21)** | `backup_download`, `reset` with snapshot, auto-log (fill the `onOrderClosed` hook, section 16), the `backups` table | A downloaded backup can be re-imported with `import-snapshot` and passes `verify-import`. Receipt and menu image storage moved into phase 4. Result: export reverses every importer conversion; on the full real snapshot, import, export, re-import passes all 15 checks, 87 days of totals are identical, and orders, items, kitchen log and receipts are row-for-row equal to the legacy file. `backup_download`, `reset`, the auto-log, `npm run backup:snapshot` and `npm run reset:set-pin` are done (section 17) |
-| 6 | Server-rendered pages (plan: section 18) | Daily, kitchen and receipts reports, admin, backups page, public menu, QR gate and guest buttons, on the section 18.3 design system | Report numbers match the per-day fixtures for at least 10 sample days; CSV matches the daily report |
+| 6 | Server-rendered pages **(done 2026-12-21, browser pass pending)** | Daily, kitchen and receipts reports, admin, backups page, public menu, QR gate and guest buttons, on the section 18.3 design system | Report numbers match the per-day fixtures for at least 10 sample days; CSV matches the daily report. Result: all 87 fixture days match to the cent (81 with split payments, 68 with cancellations), the CSV totals equal the report totals, and every page answers correctly as admin, cashier, waitress, kitchen and with no session on a built server. Details in section 19 |
 | 7 | Realtime | SSE stream for orders, KDS and requests, with polling kept as fallback | Two cashier tabs and one KDS see a change within 1 second; no polling while SSE is connected |
 | 8 | React conversion | `/cashier`, `/kds` in React, on `/api/v1`, legacy pages removed | Same Playwright flows pass against the React pages |
 | 9 | Go-live | Deployment on the restaurant machine over HTTPS, fresh import, PINs set, `scan_key` rotated, new QR codes printed | Staff complete a full service day; first backup taken and verified. Schedule `npm run backup:snapshot` nightly (cron) and copy all of `storage/` (backups, receipt and menu photos, which snapshots do not contain) to a second disk; decide snapshot retention (about 43 MB each); set the master reset PIN with `npm run reset:set-pin` |
@@ -335,7 +335,7 @@ npm run staff:bootstrap -- --name "<name>" [--force] [--db <file>]
 |---|---|
 | `DATABASE_PATH` | SQLite file (default `data/origin.db`). Opened and migrated on the first request. |
 | `TRUST_PROXY=true` | Set when a reverse proxy sits in front. The client IP is then the last `X-Forwarded-For` entry. Without it the app has no client address, so only the per-username lockout applies and `login_log.ip` is empty. |
-| `APP_ORIGIN` | Comma-separated extra origins allowed to send POSTs, for example `https://pos.example`. The request's own host is always allowed. |
+| `APP_ORIGIN` | Comma-separated extra origins allowed to send POSTs, for example `https://pos.example`. The request's own host is always allowed. The first entry is also the public address written into the table QR codes (phase 6). |
 
 The session cookie is `Secure` when `NODE_ENV=production`, so the app must be served over HTTPS (already a go-live requirement). Error statuses: `not_authenticated` and `invalid_login` 401, `not_allowed` and `bad_origin` 403, `too_many_attempts` 429; the legacy pages read the JSON body whatever the status.
 
@@ -798,3 +798,74 @@ Answered 2026-12-21:
 4. **Receipt photos: keep forever.** No purge job; the "delete themselves" line is dropped from the receipts page. The `receipts_last_purge` setting is left unused. Disk use is shown on the backups page.
 
 5. **No Playwright.** Pages are tested on the server (domain, access, actions, rendered HTML), plus a manual browser pass of every page as each role in both themes.
+
+---
+
+## 19. Phase 6 notes
+
+Built 2026-12-21 in the order of 18.5. Everything in section 18 was done; what follows is what the plan left open, what the data forced, and what to know before the browser pass.
+
+### 19.1 What was built
+
+| Route | Who | Notes |
+|---|---|---|
+| `/login`, `/` | public, then by role | `/login` and the legacy `login` endpoint share `signIn` (lockout, login log, session). `/` sends admin to `/admin`, cashier and waitress to `cashier.html`, kitchen to `kds.html`. |
+| `/reports/daily` | admin, cashier | Domain in `src/server/domain/reports/daily.ts`. |
+| `/reports/kitchen` | admin | Quick remove through a Server Action. |
+| `/reports/receipts` | admin | Thumbnails through `receipt_image`. |
+| `/admin`, `/admin/staff` | admin | Every `staff_manage` action, the login monitor with its three views, row delete with Undo, delete-view. |
+| `/admin/backups`, `/api/admin/backups/<row id>` | admin | The route finds the file only through its `backups` row, refuses names that are not plain names the app wrote, and serves only `.json` and `.jsonl` (never the SQLite copy). |
+| `/admin/qr` | admin | Printable sheet, edit the table list, rotate the key. |
+| `/menu`, `/scan`, `/t` | public | Menu open to everyone; `/t` sets the signed `origin_table` cookie. |
+
+Legacy URLs: `report.html`, `kds_report.html`, `receipts_report.html`, `admin.html` (to `/admin/staff`), `backup.html`, `index.html` (to `/menu`) and `lock.html` (to `/scan`) are rewrites that keep the query string. `/coming-soon` is gone.
+
+### 19.2 Report definitions: what the fixtures decided
+
+The 18.4 definitions needed **no change**: all 87 days of `data/fixtures/daily-totals.json` (orders, items total, tips, grand total, and each payment method) match the daily report to the cent, and the CSV export gives the same totals for the same range. The fixture holds no cancellation figures, so these two definitions are not fixture-checked:
+
+- **Rejected and cancelled orders** use the day of `cancelled_at`, or of `created_at` when there is none. All 175 imported cancelled orders have no `cancelled_at`.
+- **Removed items** come from `order_events`, which the import leaves empty, so the section is empty until the new system records events.
+
+Also decided:
+
+- **Kitchen items** are order lines whose `kds_status` is not `none`. The kitchen-versus-sales check compares them per menu item with `kds_log.quantity`; `kds_log` rows of cancelled orders are flagged "Cancelled order" in addition to the two flags in 18.4.
+- **Receipt amounts** are `payment_receipts.expected_amount_cents`, which equals the order's payment-split amount for that method on every one of the 379 imported receipts. "Total by bank" comes from the payment split. A bank payment from before the first photo was taken is not listed as "No photo" (nobody could photograph it); the page says so.
+- Long lists are paged (100 completed orders, 50 kitchen orders, 50 receipts); cards and totals always cover the whole range.
+
+### 19.3 Decisions beyond section 18
+
+- **Not allowed is a page, not a 403.** `forbidden()` needs `authInterrupts` (18.2), so a wrong role gets the "Not allowed" page with status 200. No session, and the kitchen account, get real 307 redirects.
+- **No `loading.tsx`.** With one, Next sends the shell first, so a redirect turned into a 200 with a meta refresh. The pages answer in under 150 ms for a whole year, under the 300 ms of 18.3.5.
+- **Filters are links.** The payment method, bank, "only differences" and the login-monitor views are server-rendered links that write to the URL; the receipt search is a GET form. No filter ships JavaScript. For that reason the shadcn `toggle-group`, `tabs`, `skeleton` and `separator` components were not kept.
+- **Login monitor.** The "Logins & logouts" view shows `login` and `logout` rows, and `login_log_delete` with `view: 'login'` now deletes both (section 16 said logins only). Deleting a view deletes exactly what it shows, including rows past the latest 200.
+- **Tokens.** Tailwind names are `bg-page`, `bg-card`, `bg-hover`, `border-line`, `text-fg`, `text-muted`, `text-accent`, a global 2px accent outline for focus, `bg-ok-bg` and so on, all from `app/theme.css`. Two light-mode values moved from 18.3.3 to pass the contrast test: `warn` is `#8f602d` and the dark `hover` fill is `#161616`. `muted-2` is tested at 3:1 (non-essential meta only); everything else at 4.5:1.
+- **The public menu is always dark**, whatever theme staff chose (18.3.7). It does not carry the legacy "Developed by" credit.
+- **QR codes.** One package beyond the approved list: `qrcode-generator` (MIT, no dependencies), because nothing else in the project can make a QR code. A drawn code was decoded back to its exact link with Apple's Vision framework. The link host is the first `APP_ORIGIN` entry when set, otherwise the address the admin is using (`x-forwarded-host` behind a proxy with `TRUST_PROXY=true`). **Set `APP_ORIGIN` before printing at go-live.** The list of tables is the `qr_tables` setting (labels of 1 to 30 letters, digits, spaces and `. _ # -`); until it is saved, tables 1 to 16.
+- **Table cookie.** `origin_table` is `Lax` (a guest arrives from a camera app on another site, and a `Strict` cookie would not survive that redirect), HttpOnly, 4 hours, value `base64url(json) . HMAC-SHA256(scan_key, payload)`. A wrong key counts against the address (20 in 15 minutes); a right key never does.
+- **Guest requests.** One open request per table and type, a 60 second cooldown per table (not per type), and 10 requests per address in 15 minutes through `beginAttempt`. Without `TRUST_PROXY` there is no address, so only the two per-table limits apply.
+- **Backup download button** fetches the legacy `backup_download` endpoint and saves the blob, so it can show a busy state and a toast; the stored file is what is downloaded.
+- **Theme.** Cookie `origin_theme`; the legacy `originReportTheme` localStorage value is moved into it once by a tiny head script rendered only while the cookie is absent.
+- **shadcn CLI.** It added two packages that are not on the approved list (`cn`, a wrong package for the helper it imports, and `next-themes`); both were removed, and the helper is `src/lib/utils.ts`. The components were restyled by hand to the tokens; none keeps shadcn's default colours.
+
+### 19.4 New error codes
+
+Messages for all of these are in `src/lib/error-messages.ts` (a test checks that every code the server can send has one, or is listed as cashier-screen only):
+
+| Code | Where | Meaning |
+|---|---|---|
+| `request_already_open` | guest request | The table already has an open request of that type. |
+| `request_cooldown` | guest request | The table asked less than 60 seconds ago (`retry_after_seconds`). |
+| `too_many_requests` | guest request | The address used its 10 requests in 15 minutes. |
+| `no_table` | guest request | No valid table cookie (missing, forged, expired, or from before a key rotation). |
+| `invalid_table` | QR table list | A table name is not allowed, or the list is empty or over 100. |
+
+The page messages also cover `pin_format`, `pin_in_use`, `cannot_edit_self`, `name_in_use` and the other staff codes, in the "you" voice of 18.3.6.
+
+### 19.5 Checks run
+
+- 871 tests pass (vitest, server side only). New: 62 contrast checks, the 87-day fixture, report domain tests, access tests for every page and action as each role, no session and an expired session, the QR gate and guest-button tests of 18.6, and a rendered-HTML test per route.
+- A built server (`next start` on port 3100 against `data/dev/origin-dev.db`) was fetched with curl as admin, cashier, waitress, kitchen and with no session for every page and legacy URL.
+- `npm audit` reports 4 moderate findings in `esbuild` through `drizzle-kit` (a dev tool); they were there before phase 6.
+- Not done: the visual pass in a browser (both themes, tablet width, keyboard-only use), a scan of a printed code with a phone camera, and any POST of a Server Action over HTTP (the actions are tested by calling them with a mocked request; Next's own Origin check is not exercised).
+- A stale `.next/types` makes `tsc` fail after a route is deleted until `next build` has run again.
