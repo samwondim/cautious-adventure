@@ -311,11 +311,11 @@ Each phase ends with its acceptance check passing. Phases run in order; within a
 | 2 | Auth **(done 2026-12-21)** | Staff bootstrap, sessions, lockout, roles, CSRF, login log; `net.js` removed | Contract tests for login, logout, lockout, expiry and deactivation pass. Result: `login` and `logout` live behind the `api/<name>.php` rewrite (checked on a built server); all tests pass; `net.js` is not in the project and a test fails if a served page references it. Create the first admin with `npm run staff:bootstrap -- --name <name>` (below) |
 | 3 | Legacy pages online **(done 2026-12-21)** | Rewrites, read endpoints (`get_menu`, `get_orders`, `get_completed`, `get_requests`, `get_waiters`, `kds_orders`, `kds_recent`, `receipt_image`); self-hosted assets; small JS fixes (A14, A17) | Cashier and KDS pages load real data with no console errors; role-scoping tests pass. Result: 9 read endpoints plus `clear_request` behind the rewrite, session writes throttled to once per 30 s, fonts and icons self-hosted (`npm run vendor:assets`), A14 and A17 fixed, placeholder page for the five phase 6 URLs. Checked on a built server against a copy of the real data (`data/dev/origin-dev.db`) as admin, cashier, waitress and kitchen. The alert sound is still hotlinked. Receipt files are read from `STORAGE_DIR` (default `storage`) |
 | 4 | Writes **(done 2026-12-21)** | All remaining endpoints in section 6 except `reset` and `backup_download` (phase 5) | Contract test for every endpoint and every legacy error code; the full cashier → kitchen → waitress receipt → complete flow. Result: 19 endpoints added (orders, receipts, menu, settings, kitchen, staff, login log, CSV, `menu_image`), all behind the `api/<name>.php` rewrite; the flow runs as an API test (`tests/contract/full-flow.test.ts`) and as a curl run on a built server against a copy of the real data, not in Playwright, because that needs a browser download nobody has approved. Details in section 16 |
-| 5 | Backups | `backup_download`, `reset` with snapshot, auto-log (fill the `onOrderClosed` hook, section 16), the `backups` table | A downloaded backup can be re-imported with `import-snapshot` and passes `verify-import`. Receipt and menu image storage moved into phase 4 |
+| 5 | Backups **(done 2026-12-21)** | `backup_download`, `reset` with snapshot, auto-log (fill the `onOrderClosed` hook, section 16), the `backups` table | A downloaded backup can be re-imported with `import-snapshot` and passes `verify-import`. Receipt and menu image storage moved into phase 4. Result: export reverses every importer conversion; on the full real snapshot, import, export, re-import passes all 15 checks, 87 days of totals are identical, and orders, items, kitchen log and receipts are row-for-row equal to the legacy file. `backup_download`, `reset`, the auto-log, `npm run backup:snapshot` and `npm run reset:set-pin` are done (section 17) |
 | 6 | Server-rendered pages | Daily, kitchen and receipts reports, admin, backups page, public menu, QR gate | Report numbers match the per-day fixtures for at least 10 sample days; CSV matches the daily report |
 | 7 | Realtime | SSE stream for orders, KDS and requests, with polling kept as fallback | Two cashier tabs and one KDS see a change within 1 second; no polling while SSE is connected |
 | 8 | React conversion | `/cashier`, `/kds` in React, on `/api/v1`, legacy pages removed | Same Playwright flows pass against the React pages |
-| 9 | Go-live | Deployment on the restaurant machine over HTTPS, fresh import, PINs set, `scan_key` rotated, new QR codes printed | Staff complete a full service day; first backup taken and verified |
+| 9 | Go-live | Deployment on the restaurant machine over HTTPS, fresh import, PINs set, `scan_key` rotated, new QR codes printed | Staff complete a full service day; first backup taken and verified. Schedule `npm run backup:snapshot` nightly (cron) and copy `storage/backups/` to a second disk; set the master reset PIN with `npm run reset:set-pin` |
 
 ### Phase 2 notes: bootstrap and auth settings
 
@@ -535,3 +535,83 @@ The legacy pages show an unknown code as raw text. Add friendly messages to `USE
 - No browser run of the legacy pages against the new endpoints (no browser download was approved); the checks were API tests and curl on a built server.
 - Camera upload from a real tablet over HTTPS stays a go-live check.
 
+---
+
+## 17. Phase 5 notes: backups
+
+Code: `src/server/domain/backup-format.ts` (export), `backup.ts` (snapshot files, list), `autolog.ts`, `reset.ts`, handlers `legacy/backup_download.ts` and `legacy/reset.ts`, commands `scripts/backup-snapshot.ts` and `scripts/set-master-pin.ts`.
+
+### Backup format: legacy JSON plus a SQLite copy beside it (decided)
+
+Every snapshot (download, reset, nightly command) writes two files into `<storageDir>/backups/`, named `snapshot_<manual|reset|scheduled>_YYYY-MM-DD_HHMMSS` in Addis time:
+
+| File | Content | Where it goes |
+|---|---|---|
+| `.json` | The legacy format: `generated_at` (`2026-12-18T11:00:32+03:00`) and the 7 tables with legacy column names, 4-space indent, raw UTF-8, rows in id order. Money is a decimal string, times are Addis local, flags 0/1. Every importer conversion is reversed, so `import-snapshot` reads it unchanged | Downloaded by the admin; one `backups` row of kind `snapshot` |
+| `.db` | A full SQLite copy made with `VACUUM INTO`: staff, PIN hashes, sessions, login log, `order_events`, categories, both secret settings | Stays in `storage/backups`, mode 0600, never served |
+
+Why a copy and not a `tables_ext` key: the JSON then stays exactly the format the PHP system wrote and the importer reads, so a downloaded file is safe to hand around (no hashes, no tokens). A `tables_ext` key would need the importer to ignore or restore staff and sessions, and any file carrying PIN hashes could not be downloaded. The copy is an exact restore (stop the app, put the file in place of `data/origin.db`). The JSON is read from the copy, so the pair always describes the same instant.
+
+What the JSON leaves out or changes, on purpose (all of it is in the `.db`):
+
+- Settings `master_reset_pin_hash` and `scan_key` are never in the JSON. All other settings are, including the new ones (`custom_items`, `payment_methods`, `reject_window_seconds`, `business_profile`).
+- Staff, sessions, login log and attempts, `order_events`, categories, `orders.cancelled_at`.
+- `orders.cancelled_by_id` is exported as null. The legacy column was never filled, and the importer can only rebuild staff from IDs that come with a name.
+- A `waiter_id` or `completed_by_id` with no name beside it is exported as null, for the same reason.
+- Soft-deleted menu items are not exported, and `order_items.menu_item_id` pointing at one is exported as null (what the legacy system did on delete), so a deleted dish does not return to the menu.
+- Menu photos: the importer always clears `image` (the snapshot has no files). After a JSON restore, re-upload photos; the files are still in `storage/menu`.
+- The legacy `requests` table had no rows, so its columns are unknown. Backups write `id, type, table_no, created_at, cleared_at`, and the importer now accepts those.
+
+### Restore procedure
+
+Restore from the full copy (preferred; nothing is lost): stop the app, keep the broken `data/origin.db` aside, copy `storage/backups/snapshot_*.db` to `data/origin.db`, start the app. Receipt photos in `storage/receipts` are not part of any snapshot; they live on disk and are copied separately (the second-disk copy of `storage/`).
+
+Restore from a JSON (a downloaded file, or when only the JSON survived):
+
+1. `npm run db:import -- <snapshot.json> <receipts-folder> --out data/origin.db --storage storage --allow-renamed-staff` into a path that does not exist (the importer refuses to overwrite). The receipts folder is a copy of `storage/receipts`, plus any `receipts-reset-*` folder in `storage/backups` if the snapshot is from before a reset. Verification runs before anything is put in place; if a check fails nothing is written.
+2. `npm run db:verify -- <snapshot.json> --db data/origin.db --receipts storage/receipts`.
+3. Staff come back inactive with no PIN, as at import: run `npm run staff:bootstrap -- --name <name>`, then set PINs in the admin screen. Run `npm run reset:set-pin`, because the JSON never carries the master reset PIN. The `scan_key` is gone too, which suits a rotation.
+4. Lost in a JSON restore: staff accounts and PINs, the removed-items and rejected-order history, who cancelled an order, menu photo links.
+
+`--allow-renamed-staff` is needed when an account was renamed after it completed orders (one ID under two names); the most recent name wins. Without the flag the import stops and says which ID.
+
+Tested: `tests/integration/backup-roundtrip.test.ts` (fixture), `tests/integration/backup-realdata.test.ts` (the full snapshot, when on the machine), and `tests/contract/backup-download.test.ts` (download, then import and verify).
+
+### `backup_download` (admin)
+
+`GET backup_download.php?action=now`. The rewrite `/backup_download.php` to `/api/legacy/backup_download` was missing and is added (the legacy link is outside `api/`). The snapshot is written and recorded first, then streamed from disk with `Content-Disposition: attachment`, so what is downloaded is what is kept. Files are written to a temporary name, flushed, then renamed. If the file cannot be stored the request fails with `snapshot_failed` rather than serving an unrecorded copy.
+
+### `reset` (admin plus master PIN)
+
+Body `{pin}`, compared with the bcrypt `master_reset_pin_hash` setting (not any account PIN). In order: check the PIN, take the snapshot, one transaction that deletes `order_events`, `order_items`, `payment_receipts`, `requests`, `orders`, then move the receipt photos to `storage/backups/receipts-reset-<same stamp as the snapshot>/`, then write one line to `storage/backups/reset-log.jsonl` (who, when, snapshot file, counts, folder). A log failure after the wipe is logged to the console and does not fail the reset.
+
+- **Log:** a dedicated `reset-log.jsonl`, not the auto-log, because the auto-log is one line per order and a reset has no order.
+- **Kept:** `kds_log` (kitchen timing history; it has no link to orders, and the legacy page promises to delete "orders, order history, and table requests", which this reads as orders, items and requests), menu, settings, staff, sessions and login log. The snapshot holds the wiped rows either way. Say so if the owner wants the kitchen log wiped too.
+- **Lockout:** key `resetpin:<admin id>`, 5 wrong tries in 15 minutes, per admin. A right PIN clears the earlier wrong tries.
+- **Photos:** only files that a receipt row names are moved; any other file stays. A photo that cannot be moved stays in place and is counted in `receipts_not_moved`.
+- The legacy page reads only `ok`; the response also carries `snapshot`, `deleted`, `receipts_moved`, `receipts_not_moved` and `receipts_folder`.
+
+### New error codes
+
+| Code | Endpoint | HTTP | When |
+|---|---|---|---|
+| `snapshot_failed` | `reset`, `backup_download` | 500 | The snapshot could not be written or recorded (disk full, folder not writable). Nothing was changed |
+| `reset_not_configured` | `reset` | 409 | No `master_reset_pin_hash` setting. Set one with `npm run reset:set-pin` |
+
+Both carry a `message` with a plain-language text. `reset` also reuses `admin_pin_required`, `wrong_admin_pin` and `too_many_attempts` (with `retry_after_seconds`), which the cashier page already words. `cashier.js` has no text for the two new codes (the main session owns that file), so the cashier page shows the raw code until it reads `message`; both are listed in `OTHER_PAGES_ONLY` in `tests/unit/legacy-pages.test.ts`.
+
+### Auto-log
+
+`onOrderClosed` appends one line to `storage/backups/autolog-YYYY-MM.jsonl` (Addis month of the event) after each `complete_order` and `delete_order`. A line: `{v:1, at, event:'completed'|'cancelled', by:{id,name}, order, items:[...], receipts:[...]}`, where the three are rows in the legacy snapshot format, so a line holds the order, its items, its payment fields and its receipt records. One `appendFileSync` per line in append mode (a single write call). One `backups` row of kind `autolog` per month file, created on the first line, with `size_bytes` updated after each append. Any failure is logged and swallowed inside the hook, as well as by the callers.
+
+### Listing and commands
+
+- `listBackups(app)` in `domain/backup.ts` returns the `backups` rows newest first, with `exists`, `dbCopy` and, for auto-logs, the current size. The legacy page had no list endpoint (its list was server-rendered), so there is none. The phase 6 page also needs a download route for stored files (not built; it must take only the row id and open the file named in the row).
+- `npm run backup:snapshot [-- --db <file>] [--storage <dir>]` writes a `scheduled` snapshot, exit code 0 or 1. Nightly cron example: `0 3 * * * cd /srv/origin && npm run -s backup:snapshot`.
+- `npm run reset:set-pin` sets the master reset PIN (hidden prompt, or stdin).
+
+### Not done
+
+- No retention: snapshots and auto-log files pile up (about 43 MB per snapshot at today's size: 35 MB of JSON plus the 8.5 MB copy). Prune by hand or add a retention rule with the cron step.
+- Snapshots do not include receipt photos or menu photos; copy `storage/` to the second disk.
+- `delete_order` still frees its own lockout attempt with `releaseAttempts` (earlier wrong tries stay counted); `reset` clears the whole key. Left as it was.

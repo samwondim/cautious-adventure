@@ -60,7 +60,7 @@ export async function masterReset(app: AppContext, actor: { id: number; name: st
   });
 
   // The rows are gone for good; now put the photos aside. A photo that cannot be moved stays where it is.
-  const stamp = snapshotStamp(app.now());
+  const stamp = snapshotStamp(new Date(snapshot.createdAt)); // the same stamp as the snapshot, so the two are easy to pair
   const folderName = `receipts-reset-${stamp}`;
   let moved = 0;
   let notMoved = 0;
