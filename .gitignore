@@ -1,0 +1,11 @@
+node_modules/
+.next/
+out/
+next-env.d.ts
+*.tsbuildinfo
+.env*
+
+# Local data: the database, imported receipt photos, backups and fixtures
+# derived from the snapshot. These hold business data and secrets - never commit.
+data/
+storage/
