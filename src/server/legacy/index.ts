@@ -23,6 +23,14 @@ import { delete_order } from './delete_order';
 import { complete_order } from './complete_order';
 import { receipt_upload } from './receipt_upload';
 import { receipt_submit } from './receipt_submit';
+import { toggle_stock } from './toggle_stock';
+import { toggle_public } from './toggle_public';
+import { kds_menu_settings } from './kds_menu_settings';
+import { save_menu_item } from './save_menu_item';
+import { delete_menu_item } from './delete_menu_item';
+import { menu_image } from './menu_image';
+import { waitress_manual_toggle } from './waitress_manual_toggle';
+import { no_receipt_names } from './no_receipt_names';
 import type { LegacyEndpoint, LegacyMethod } from './types';
 
 export const endpoints: Readonly<Record<string, LegacyEndpoint>> = {
@@ -43,6 +51,14 @@ export const endpoints: Readonly<Record<string, LegacyEndpoint>> = {
   complete_order,
   receipt_upload,
   receipt_submit,
+  toggle_stock,
+  toggle_public,
+  kds_menu_settings,
+  save_menu_item,
+  delete_menu_item,
+  menu_image,
+  waitress_manual_toggle,
+  no_receipt_names,
 };
 
 export async function dispatchLegacy(app: AppContext, req: Request, name: string): Promise<Response> {

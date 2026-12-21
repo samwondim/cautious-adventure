@@ -1,6 +1,7 @@
 import { asc, eq, isNull, sql } from 'drizzle-orm';
 import type { Db } from '../../db/client';
 import { menuCategories, menuItems } from '../../db/schema';
+import { menuImageUrl } from './menu-writes';
 import { birr } from './time';
 
 export interface MenuItemJson {
@@ -32,7 +33,7 @@ export function listMenu(db: Db): MenuItemJson[] {
     price: birr(item.priceCents),
     category: item.category,
     description: item.description,
-    image: item.image,
+    image: menuImageUrl(item.id, item.image),
     in_stock: item.inStock ? 1 : 0,
     show_public: item.showPublic ? 1 : 0,
     kds_enabled: item.kdsEnabled ? 1 : 0,
