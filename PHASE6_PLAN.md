@@ -1,6 +1,6 @@
 # Phase 6 plan: server-rendered pages with shadcn/ui
 
-Status: **planned, decisions answered 2026-12-21** (Playwright still open). This will move into `PORT_PLAN.md` (as section 18) once the phase 5 work, which is editing that file now, is merged. It follows the hybrid choice (section 15, option C).
+Status: **planned, all decisions answered 2026-12-21.** This will move into `PORT_PLAN.md` (as section 18) once the phase 5 work, which is editing that file now, is merged. It follows the hybrid choice (section 15, option C).
 
 ## 1. What phase 6 must deliver
 
@@ -80,7 +80,7 @@ Each step ships with its tests and passes `tsc`, `eslint`, `vitest` and `next bu
 - **Access:** every page and action as each role, with no session, and with an expired session.
 - **Actions:** every Server Action's role check, validation and legacy error codes; destructive actions need confirmation in the UI.
 - **QR gate and guest buttons:** right key, wrong key, missing table, foreign URL in the QR, cookie expiry, key rotation invalidates old cookies; buttons refused without a table cookie, one open request per table and type, cooldown, per-IP limit.
-- **Pages:** `next build` plus a server-rendered HTML smoke test for each route (status, key figures present). No browser automation unless Playwright is approved (section 6).
+- **Pages:** `next build` plus a server-rendered HTML smoke test for each route (status, key figures present). No browser automation (section 6).
 
 ## 6. Decisions
 
@@ -91,6 +91,4 @@ Answered 2026-12-21:
 3. **Guest buttons: add both.** "Call waiter" and "Ask for the bill" appear on `/menu` only with a valid `origin_table` cookie. They insert a `requests` row (`type` "Call Waiter" or "The Bill", the table label), which the cashier screen already shows as pills. Abuse limits: at most one open request per table and type (a repeat tap answers "already sent"), a 60-second cooldown per table, and a per-IP limit through the existing lockout counter. The cookie is signed, so a table label cannot be forged without the scan key. Rotating the scan key ends every table session.
 4. **Receipt photos: keep forever.** No purge job; the "delete themselves" line is dropped from the receipts page. The `receipts_last_purge` setting is left unused. Disk use is shown on the backups page.
 
-Still open:
-
-5. **Playwright** (about 150 MB browser download) for automated page tests, or server-side tests plus a manual browser pass? Default until decided: no Playwright.
+5. **No Playwright.** Pages are tested on the server (domain, access, actions, rendered HTML), plus a manual browser pass of every page as each role in both themes.
