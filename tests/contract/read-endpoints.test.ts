@@ -43,8 +43,12 @@ describe('authentication and roles', () => {
     expect(res).toMatchObject({ status: 403, body: { ok: false, error: 'not_allowed' } });
   });
 
-  it.each(['get_requests', 'get_waiters'])('%s is refused to a waitress', async (name) => {
-    expect((await get(name, 'netsi')).body.error).toBe('not_allowed');
+  it('get_waiters is refused to a waitress', async () => {
+    expect((await get('get_waiters', 'netsi')).body.error).toBe('not_allowed');
+  });
+
+  it('get_requests is open to a waitress, because the legacy page polls it for every role', async () => {
+    expect((await get('get_requests', 'netsi')).body).toEqual({ ok: true, requests: [] });
   });
 
   it('kds_orders and kds_recent are open to admin, cashier and kitchen, not to a waitress', async () => {
@@ -241,14 +245,19 @@ describe('get_requests, clear_request and get_waiters', () => {
     expect((await callLegacy('clear_request', { body: { id: 99999 }, cookie: ck.admin })).body).toEqual({ ok: true });
   });
 
-  it('clear_request is limited to admin and cashier, checks the body, and needs the Origin header', async () => {
+  it('clear_request is refused to the kitchen account, checks the body, and needs the Origin header', async () => {
     const a = addRequest(app, 'The Bill', '7');
-    expect((await callLegacy('clear_request', { body: { id: a }, cookie: ck.netsi })).body.error).toBe('not_allowed');
     expect((await callLegacy('clear_request', { body: { id: a }, cookie: ck.kitchen })).body.error).toBe('not_allowed');
     expect((await callLegacy('clear_request', { body: { id: a } })).body.error).toBe('not_authenticated');
     expect((await callLegacy('clear_request', { body: { id: 'x' }, cookie: ck.admin })).body.error).toBe('invalid_request');
     expect((await callLegacy('clear_request', { body: { id: a }, cookie: ck.admin, origin: 'https://evil.example' })).body.error).toBe('bad_origin');
     expect((await get('get_requests', 'admin')).body.requests).toHaveLength(1); // nothing above cleared it
+  });
+
+  it('a waitress can clear a table request', async () => {
+    const a = addRequest(app, 'The Bill', '7');
+    expect((await callLegacy('clear_request', { body: { id: a }, cookie: ck.netsi })).body).toEqual({ ok: true });
+    expect((await get('get_requests', 'cashier')).body.requests).toEqual([]);
   });
 
   it('get_waiters lists active, non-deleted waitresses only', async () => {

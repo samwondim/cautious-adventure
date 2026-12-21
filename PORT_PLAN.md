@@ -200,7 +200,7 @@ Every handler: validates the body with zod; checks the session and role; runs th
 | `get_menu` | K | — |
 | `get_orders` | K | **W sees only `waiter_id = self`** (A7). Compute `age_seconds` on the server. Compute `needs_receipt` from `no_receipt_names`. Include `waitress_manual`. |
 | `get_completed` | K | W scoped (A7). Limit to the current day or a cursor, instead of the full list every 5 seconds (A18). |
-| `get_requests`, `clear_request` | A, C | — |
+| `get_requests`, `clear_request` | A, C, W | Waitresses included: the legacy page polls requests for every role and shows the pills to all |
 | `get_waiters` | A, C | Active waitresses only. |
 | `waitress_manual_toggle` | A, C | Writes setting `waitress_manual_order`. |
 | `no_receipt_names` | GET K, POST A, C | Trim the list and cap its length (`list_too_long`). |
@@ -415,7 +415,7 @@ All of these use `requireStaff` and the legacy JSON shapes from the audit (secti
 | `get_menu` | A, C, W | Items not soft-deleted, in category order. `image` null for now (photos lost) |
 | `get_orders` | A, C, W | Pending orders with items, `receipts[{id, method}]`, `needs_receipt` (from `no_receipt_names` and the payment-method settings), `age_seconds` from the server clock, `waitress_manual`. **Waitress: `waiter_id = self` only** |
 | `get_completed` | A, C, W | Today's completed orders (Addis day) only, not the full history. Waitress scoped |
-| `get_requests` | A, C | Requests not yet cleared |
+| `get_requests` | A, C, W | Requests not yet cleared. Waitresses included after the browser check found the page polling it for every role (403 every 5 s) |
 | `get_waiters` | A, C | Active waitresses `{id, name}` |
 | `kds_orders` | A, C, kitchen | Pending orders with at least one kitchen item; items with `kds_status` pending or ready, `kds_color`, `wait_seconds` from `kds_sent_at` |
 | `kds_recent` | A, C, kitchen | Orders whose kitchen items all became ready in the last 2 hours, with `ready_at`, `ago_seconds`, and `can_undo` (true while the order is still pending) |
