@@ -11,6 +11,8 @@ export const ERROR_STATUS: Record<string, number> = {
   method_not_allowed: 405,
   not_found: 404,
   server_error: 500,
+  snapshot_failed: 500,
+  reset_not_configured: 409,
 };
 
 export function json(body: unknown, init: { status?: number; headers?: HeadersInit } = {}): Response {

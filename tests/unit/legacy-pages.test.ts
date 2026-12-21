@@ -56,7 +56,7 @@ describe('error messages on the cashier page', () => {
    * Codes only the admin and backup pages can receive (staff management, master reset, backups).
    * Those pages are rebuilt in phase 6 and bring their own messages. Add such codes here, not to cashier.js.
    */
-  const OTHER_PAGES_ONLY = ['cannot_delete_admin', 'cannot_edit_self', 'invalid_role', 'name_in_use', 'name_required', 'pin_required'];
+  const OTHER_PAGES_ONLY = ['reset_not_configured', 'snapshot_failed', 'cannot_delete_admin', 'cannot_edit_self', 'invalid_role', 'name_in_use', 'name_required', 'pin_required'];
 
   const serverCodes = (): string[] => {
     const codes = new Set<string>();

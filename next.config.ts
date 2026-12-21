@@ -7,6 +7,8 @@ const nextConfig: NextConfig = {
     return [
       // The legacy pages call `api/<name>.php`; serve those from the new handlers.
       { source: '/api/:name.php', destination: '/api/legacy/:name' },
+      // The backup page links to this one, which sits outside `api/`.
+      { source: '/backup_download.php', destination: '/api/legacy/backup_download' },
       // The cashier page links to these pages. They return in phase 6; until then they show a placeholder.
       ...['report', 'kds_report', 'receipts_report', 'admin', 'backup'].map((page) => ({
         source: `/${page}.html`,

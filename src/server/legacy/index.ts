@@ -36,6 +36,7 @@ import { kds_quick_remove } from './kds_quick_remove';
 import { staff_manage } from './staff_manage';
 import { login_log_delete } from './login_log_delete';
 import { export_csv } from './export_csv';
+import { backup_download } from './backup_download';
 import type { LegacyEndpoint, LegacyMethod } from './types';
 
 export const endpoints: Readonly<Record<string, LegacyEndpoint>> = {
@@ -69,6 +70,7 @@ export const endpoints: Readonly<Record<string, LegacyEndpoint>> = {
   staff_manage,
   login_log_delete,
   export_csv,
+  backup_download,
 };
 
 export async function dispatchLegacy(app: AppContext, req: Request, name: string): Promise<Response> {
