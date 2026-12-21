@@ -5,8 +5,11 @@ import { getSetting, setSetting } from './settings';
 
 export const QR_TABLES_SETTING = 'qr_tables';
 export const QR_TABLES_MAX = 100;
-/** Until the admin sets the list, tables 1 to 16 (the numbered tables the cashier screen has seen). */
-export const DEFAULT_QR_TABLES: readonly string[] = Array.from({ length: 16 }, (_, i) => String(i + 1));
+/**
+ * Until the admin sets the list, tables 1 to 27: every one of them has hundreds of orders in the imported history
+ * (166 to 683 each). Numbers above 27 appear once or twice and are typos or delivery codes, not tables.
+ */
+export const DEFAULT_QR_TABLES: readonly string[] = Array.from({ length: 27 }, (_, i) => String(i + 1));
 
 /** Split free text (commas or line breaks) into clean, unique labels. Returns null with the first bad entry when one is not allowed. */
 export function parseTableList(text: string): { ok: true; labels: string[] } | { ok: false; bad: string | null } {

@@ -182,7 +182,7 @@ describe('/admin/qr', () => {
     setSetting(app, 'scan_key', 'KEY-for-tests-1234');
     const markup = await html(QrPage());
     expect(markup.match(/aria-label="QR code for table /g)).toHaveLength(DEFAULT_QR_TABLES.length);
-    expect(text(markup)).toContain('Table 16');
+    expect(text(markup)).toContain('Table 27');
     expect(text(markup)).toContain('Rotate QR key');
     expect(text(markup)).toContain('Print sheet');
     expect(text(markup)).toContain('Edit tables');
