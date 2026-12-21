@@ -31,6 +31,8 @@ import { delete_menu_item } from './delete_menu_item';
 import { menu_image } from './menu_image';
 import { waitress_manual_toggle } from './waitress_manual_toggle';
 import { no_receipt_names } from './no_receipt_names';
+import { kds_ready } from './kds_ready';
+import { kds_quick_remove } from './kds_quick_remove';
 import type { LegacyEndpoint, LegacyMethod } from './types';
 
 export const endpoints: Readonly<Record<string, LegacyEndpoint>> = {
@@ -59,6 +61,8 @@ export const endpoints: Readonly<Record<string, LegacyEndpoint>> = {
   menu_image,
   waitress_manual_toggle,
   no_receipt_names,
+  kds_ready,
+  kds_quick_remove,
 };
 
 export async function dispatchLegacy(app: AppContext, req: Request, name: string): Promise<Response> {
