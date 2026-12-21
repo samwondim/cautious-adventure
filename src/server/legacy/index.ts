@@ -17,7 +17,22 @@ import { kds_recent } from './kds_recent';
 import { login } from './login';
 import { logout } from './logout';
 import { receipt_image } from './receipt_image';
-import { manual_order update_order delete_order complete_order receipt_upload receipt_submit toggle_stock toggle_public kds_menu_settings save_menu_item delete_menu_item menu_image waitress_manual_toggle no_receipt_names kds_ready kds_quick_remove } from './manual_order update_order delete_order complete_order receipt_upload receipt_submit toggle_stock toggle_public kds_menu_settings save_menu_item delete_menu_item menu_image waitress_manual_toggle no_receipt_names kds_ready kds_quick_remove';
+import { manual_order } from './manual_order';
+import { update_order } from './update_order';
+import { delete_order } from './delete_order';
+import { complete_order } from './complete_order';
+import { receipt_upload } from './receipt_upload';
+import { receipt_submit } from './receipt_submit';
+import { toggle_stock } from './toggle_stock';
+import { toggle_public } from './toggle_public';
+import { kds_menu_settings } from './kds_menu_settings';
+import { save_menu_item } from './save_menu_item';
+import { delete_menu_item } from './delete_menu_item';
+import { menu_image } from './menu_image';
+import { waitress_manual_toggle } from './waitress_manual_toggle';
+import { no_receipt_names } from './no_receipt_names';
+import { kds_ready } from './kds_ready';
+import { kds_quick_remove } from './kds_quick_remove';
 import { staff_manage } from './staff_manage';
 import { login_log_delete } from './login_log_delete';
 import { export_csv } from './export_csv';
@@ -35,7 +50,22 @@ export const endpoints: Readonly<Record<string, LegacyEndpoint>> = {
   kds_orders,
   kds_recent,
   receipt_image,
-  manual_order update_order delete_order complete_order receipt_upload receipt_submit toggle_stock toggle_public kds_menu_settings save_menu_item delete_menu_item menu_image waitress_manual_toggle no_receipt_names kds_ready kds_quick_remove,
+  manual_order,
+  update_order,
+  delete_order,
+  complete_order,
+  receipt_upload,
+  receipt_submit,
+  toggle_stock,
+  toggle_public,
+  kds_menu_settings,
+  save_menu_item,
+  delete_menu_item,
+  menu_image,
+  waitress_manual_toggle,
+  no_receipt_names,
+  kds_ready,
+  kds_quick_remove,
   staff_manage,
   login_log_delete,
   export_csv,
