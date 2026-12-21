@@ -53,10 +53,10 @@ describe('legacy cashier and kitchen pages', () => {
 
 describe('error messages on the cashier page', () => {
   /**
-   * Codes only the admin and backup pages can receive (staff management, master reset, backups).
-   * Those pages are rebuilt in phase 6 and bring their own messages. Add such codes here, not to cashier.js.
+   * Codes only the staff pages (staff management) and the public menu (guest requests) can receive.
+   * Their messages are in src/lib/error-messages.ts, which tests/unit/error-messages.test.ts checks. Add such codes here, not to cashier.js.
    */
-  const OTHER_PAGES_ONLY = ['cannot_delete_admin', 'cannot_edit_self', 'invalid_role', 'name_in_use', 'name_required', 'pin_required'];
+  const OTHER_PAGES_ONLY = ['cannot_delete_admin', 'cannot_edit_self', 'invalid_role', 'name_in_use', 'name_required', 'pin_required', 'request_already_open', 'request_cooldown', 'too_many_requests'];
 
   const serverCodes = (): string[] => {
     const codes = new Set<string>();
@@ -109,6 +109,9 @@ describe('legacy URLs of the phase 6 pages', () => {
       expect(rewrites).toContainEqual({ source: `/${page}.html`, destination });
       expect(existsSync(path.join(publicDir, `${page}.html`)), `${page}.html must not be served from public/`).toBe(false);
     }
+    expect(rewrites).toContainEqual({ source: '/index.html', destination: '/menu' });
+    expect(rewrites).toContainEqual({ source: '/lock.html', destination: '/scan' });
+    for (const page of ['index.html', 'lock.html']) expect(existsSync(path.join(publicDir, page)), `${page} must not be served from public/`).toBe(false);
     expect(rewrites).toContainEqual({ source: '/api/:name.php', destination: '/api/legacy/:name' });
     expect(rewrites.some((r) => r.destination === '/coming-soon')).toBe(false);
     expect(existsSync(path.join(process.cwd(), 'app/coming-soon'))).toBe(false);

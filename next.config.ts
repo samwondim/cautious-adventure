@@ -22,6 +22,9 @@ const nextConfig: NextConfig = {
       { source: '/receipts_report.html', destination: '/reports/receipts' },
       { source: '/admin.html', destination: '/admin/staff' },
       { source: '/backup.html', destination: '/admin/backups' },
+      // The public menu and the QR gate of the old site.
+      { source: '/index.html', destination: '/menu' },
+      { source: '/lock.html', destination: '/scan' },
     ];
   },
 };

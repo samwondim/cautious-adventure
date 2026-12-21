@@ -36,6 +36,7 @@ export const ERROR_MESSAGES: Record<string, string> = {
   request_already_open: 'We already told the staff. Someone is on the way.',
   request_cooldown: 'You just asked. Please wait a minute before asking again.',
   too_many_requests: 'Too many requests from this connection. Please ask a waiter in person.',
+  invalid_table: 'Each table name must be 1 to 30 letters, digits or spaces (. _ # - are allowed), and there must be at least one.',
   // everything else a page may meet
   invalid_request: 'Something in that request was not right. Reload the page and try again.',
   method_not_allowed: 'That action is not available. Reload the page and try again.',
