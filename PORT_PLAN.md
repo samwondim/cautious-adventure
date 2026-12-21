@@ -213,7 +213,7 @@ Every handler: validates the body with zod; checks the session and role; runs th
 | `receipt_upload` | K (W own orders only) | Check type and size (JPG, PNG, WEBP). Use a random filename in the legacy `rc_YYYYMMDD_HHMMSS_<hex>.jpg` format. |
 | `receipt_submit` | W own order | Check a receipt exists for each method. Set `receipt_sent_at` and `receipt_sent_by`. |
 | `receipt_image` | K (W own orders only) | Stream the file from storage with `Cache-Control: private`. |
-| `export_csv` | A, C | Same columns as today (to be set by the first real export; see section 12). Use the report query module. |
+| `export_csv` | A, C | Columns set in section 16 (the daily report's "Completed Orders" table plus one column pair per payment). Phase 6 should reuse the same query for the report. |
 | `reset` | A + master reset PIN | Take a snapshot first, inside the same operation, and refuse if it fails. Then delete orders, items, requests and receipts. Write a log entry. |
 | `toggle_stock`, `toggle_public`, `kds_menu_settings`, `save_menu_item`, `delete_menu_item` | A, C (confirm) | Validate colour hex, price ≥ 0, and image type and size. `delete_menu_item` soft-deletes, so historical items keep their link. |
 | `kds_orders` | K | Pending items not in drink categories, with server-computed `age_seconds` and `wait_seconds`. |
@@ -310,8 +310,8 @@ Each phase ends with its acceptance check passing. Phases run in order; within a
 | 1 | Foundation **(done 2026-12-21)** | Next.js app, Drizzle schema and migrations, `import-snapshot`, `verify-import`, settings from section 9 | Import runs from scratch and every check in 5.2 passes. Result: all 15 checks pass, 87 days of totals identical. Run with `npm run db:import -- <snapshot.json> <receipts-folder>` and `npm run db:verify -- <snapshot.json>` |
 | 2 | Auth **(done 2026-12-21)** | Staff bootstrap, sessions, lockout, roles, CSRF, login log; `net.js` removed | Contract tests for login, logout, lockout, expiry and deactivation pass. Result: `login` and `logout` live behind the `api/<name>.php` rewrite (checked on a built server); all tests pass; `net.js` is not in the project and a test fails if a served page references it. Create the first admin with `npm run staff:bootstrap -- --name <name>` (below) |
 | 3 | Legacy pages online **(done 2026-12-21)** | Rewrites, read endpoints (`get_menu`, `get_orders`, `get_completed`, `get_requests`, `get_waiters`, `kds_orders`, `kds_recent`, `receipt_image`); self-hosted assets; small JS fixes (A14, A17) | Cashier and KDS pages load real data with no console errors; role-scoping tests pass. Result: 9 read endpoints plus `clear_request` behind the rewrite, session writes throttled to once per 30 s, fonts and icons self-hosted (`npm run vendor:assets`), A14 and A17 fixed, placeholder page for the five phase 6 URLs. Checked on a built server against a copy of the real data (`data/dev/origin-dev.db`) as admin, cashier, waitress and kitchen. The alert sound is still hotlinked. Receipt files are read from `STORAGE_DIR` (default `storage`) |
-| 4 | Writes | All remaining endpoints in section 6 | Contract test for every endpoint and every legacy error code; Playwright runs the full cashier → kitchen → waitress receipt → complete flow against the legacy pages |
-| 5 | Files and backups | Receipt and menu image storage, `backup_download`, auto-log, snapshot before reset | A downloaded backup can be re-imported with `import-snapshot` and passes `verify-import` |
+| 4 | Writes **(done 2026-12-21)** | All remaining endpoints in section 6 except `reset` and `backup_download` (phase 5) | Contract test for every endpoint and every legacy error code; the full cashier → kitchen → waitress receipt → complete flow. Result: 19 endpoints added (orders, receipts, menu, settings, kitchen, staff, login log, CSV, `menu_image`), all behind the `api/<name>.php` rewrite; the flow runs as an API test (`tests/contract/full-flow.test.ts`) and as a curl run on a built server against a copy of the real data, not in Playwright, because that needs a browser download nobody has approved. Details in section 16 |
+| 5 | Backups | `backup_download`, `reset` with snapshot, auto-log (fill the `onOrderClosed` hook, section 16), the `backups` table | A downloaded backup can be re-imported with `import-snapshot` and passes `verify-import`. Receipt and menu image storage moved into phase 4 |
 | 6 | Server-rendered pages | Daily, kitchen and receipts reports, admin, backups page, public menu, QR gate | Report numbers match the per-day fixtures for at least 10 sample days; CSV matches the daily report |
 | 7 | Realtime | SSE stream for orders, KDS and requests, with polling kept as fallback | Two cashier tabs and one KDS see a change within 1 second; no polling while SSE is connected |
 | 8 | React conversion | `/cashier`, `/kds` in React, on `/api/v1`, legacy pages removed | Same Playwright flows pass against the React pages |
@@ -482,3 +482,56 @@ Under C, the shadcn theme starts from the legacy palette so the new pages still 
 | `--dark-card` | #111 | card background (dark) |
 
 Fonts: Oswald for headings. The pages have both a dark and a light theme, as today.
+
+---
+
+## 16. Phase 4 notes: write endpoints
+
+Everything in section 6 except `reset` and `backup_download`. Each write runs in one transaction, recomputes totals from the stored item rows, and keeps the legacy error codes. Code: `src/server/domain/*-writes.ts` and `cart.ts` (rules), `src/server/legacy/*` (thin handlers, zod bodies), `legacy/support.ts` (shared parsing and refusal helper). A rule refusal is a `DomainError` thrown inside the transaction, which rolls it back.
+
+### Legacy `payment_methods` text
+
+Read from `data/dev/origin-dev.db`: one method is just its name (`Cash`, `Telebirr`). A split is `<method>: <amount> Br + <method>: <amount> Br`, with a thousands comma and no decimals for whole Birr, for example `CBE: 1,000 Br + Cash: 40 Br` or `Cash: 50 Br + CBE: 460 Br`. The first method is the one in `payment_method_1`. Amount 2 is stored as total minus amount 1, so `amount_1 + amount_2 = grand_total` always holds, as in every legacy row.
+
+### New error codes (not in the legacy JS maps)
+
+The legacy pages show an unknown code as raw text. Add friendly messages to `USER_FRIENDLY_ERRORS` when the React pages arrive (phase 8).
+
+| Code | Endpoint | When |
+|---|---|---|
+| `invalid_request` | all | The body failed validation (wrong type, missing field, unknown action) |
+| `invalid_item` | `manual_order`, `update_order add_items` | Unknown, deleted or out-of-stock menu item; custom name not in `custom_items`; quantity not an integer 1 to 99 (also after merging duplicates) |
+| `table_required` | `manual_order` | Table name empty or over 50 characters |
+| `invalid_quantity` | `update_order update_qty` | New quantity below 1 or not lower than the current one |
+| `invalid_payment_method` | `complete_order` | Not 1 or 2 different methods from the `payment_methods` setting |
+| `invalid_amount` | `complete_order` | Amounts do not match the methods in count, or an amount or the tip is negative or not a number |
+| `payment_mismatch` | `complete_order` | Split amounts differ from the server total by more than 0.5 Br |
+| `not_a_kitchen_item` | `kds_ready` | The item has `kds_status = 'none'` |
+| `invalid_role` | `staff_manage add` | Role is not admin, cashier, waitress or kitchen |
+| `pin_required` | `staff_manage set_active` | Activating an account that has no PIN (the imported accounts) |
+| `not_found` | menu endpoints, `staff_manage`, `kds_quick_remove`, `menu_image` | Unknown or deleted id |
+| `bad_dates`, `range_too_long` | `export_csv` | Missing, malformed or reversed dates; more than 366 days |
+
+`too_many_attempts` from `delete_order` carries `retry_after_seconds` and a `Retry-After` header, like `login`.
+
+### Decisions beyond the plan
+
+- **Receipt rule.** A cashier needs a `payment_receipts` row for every chosen method whose setting has `needs_receipt`, unless the table is exempt (the section 14.2 rule) or the caller is an admin. `receipt_submit` is for waitresses only.
+- **Retakes.** A new photo for the same order and method is stored first, then the old row is deleted and the new one inserted (new id), then the old file is removed. If anything fails, the new file is removed and the old photo stays.
+- **Add items** always inserts new rows, so a dish that is already cooked keeps its own kitchen state.
+- **Empty order.** `complete_order` refuses an order with no items (`empty_cart`); the cashier page already hides such orders, and a 0 Br sale would pollute the reports.
+- **Quantity events.** `qty_reduced` stores the reduction (old minus new) in `quantity` and its value in `value_cents`.
+- **Kitchen flag.** A new menu item gets `kds_enabled` from its category (`sends_to_kitchen`). An item whose category row is missing is not vetoed by it.
+- **Staff names.** Names are unique ignoring case. Deleting an account renames it to `<name> [deleted <id>]`, so the name can be used again (past orders keep their own copy). Resetting a PIN does not log the person out.
+- **Login monitor.** `login_log_delete` with `view: 'login'` deletes `login` events only, `'failed'` deletes `failed` events only, `'all'` deletes every row. The page's exact view definition is not known; this deletes the least.
+- **Last admin.** A logged-in admin is always an active admin, so `cannot_delete_admin` is only reachable through the domain function (tested there); the guard stays as defence in depth. `cannot_edit_self` covers deactivating and deleting yourself. There is no role-change action, so there is no demotion to guard.
+- **Admin-PIN lockout** is keyed per cashier (`adminpin:<id>`, 5 tries in 15 minutes), so one cashier's wrong guesses never lock another.
+- **`menu_image`** is public, found only through the database row, cached for a year (the `v` parameter is the file name and changes with each photo). Photos live in `<storageDir>/menu/`.
+- **Phase 5 hook.** `onOrderClosed` in `src/server/domain/order-hooks.ts` is called after `complete_order` and `delete_order` commit. It is empty; an error it throws is logged and never fails the request.
+- **`kds.js`.** `recallOrder` now sends one `{order_id, ready:false}` request (A16).
+
+### Not verified
+
+- No browser run of the legacy pages against the new endpoints (no browser download was approved); the checks were API tests and curl on a built server.
+- Camera upload from a real tablet over HTTPS stays a go-live check.
+
