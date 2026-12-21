@@ -1,0 +1,141 @@
+
+<!DOCTYPE html>
+<html lang="en">
+<head>
+<meta charset="UTF-8">
+<meta name="viewport" content="width=device-width, initial-scale=1.0">
+<title>Origin | Kitchen Display</title>
+<link rel="icon" href="assets/logo.jpg">
+<link href="https://fonts.googleapis.com/css2?family=Oswald:wght@500;600;700&display=swap" rel="stylesheet">
+<link rel="stylesheet" href="https://cdnjs.cloudflare.com/ajax/libs/font-awesome/6.4.0/css/all.min.css">
+<style>
+:root { --brand-tan: #c5b395; --danger: #d9534f; --ready: #1f9d4d; --ready-bright: #2ecc71; }
+* { box-sizing: border-box; }
+html, body { margin: 0; padding: 0; }
+body { background: #0b0b0b; color: #fff; font-family: sans-serif; min-height: 100vh; -webkit-tap-highlight-color: transparent; }
+
+/* login */
+#login-overlay { position: fixed; inset: 0; background: #000; z-index: 9999; display: flex; align-items: center; justify-content: center; }
+.login-box { background: #111; padding: 40px; border-radius: 12px; border: 1px solid var(--brand-tan); text-align: center; width: 320px; max-width: 92vw; }
+.login-input { width: 100%; padding: 12px; margin-top: 14px; background: #222; border: 1px solid #444; color: #fff; text-align: center; font-size: 1.2rem; outline: none; border-radius: 6px; }
+.btn-main { width: 100%; padding: 14px; margin-top: 18px; border: none; background: var(--brand-tan); font-weight: bold; cursor: pointer; text-transform: uppercase; border-radius: 6px; color: #000; font-size: .95rem; }
+
+/* top bar */
+#app { display: none; }
+.topbar { position: sticky; top: 0; z-index: 50; display: flex; justify-content: space-between; align-items: center; gap: 12px; flex-wrap: wrap; padding: 12px 20px; background: #000; border-bottom: 1px solid #262626; }
+.topbar h1 { font-family: 'Oswald'; color: var(--brand-tan); letter-spacing: 2px; margin: 0; font-size: 1.5rem; }
+.topbar .sub { font-size: .7rem; color: var(--ready-bright); letter-spacing: 1px; }
+.top-actions { display: flex; gap: 10px; align-items: center; flex-wrap: wrap; }
+.top-btn { background: transparent; color: #aaa; border: 1px solid #333; padding: 10px 14px; border-radius: 6px; cursor: pointer; font-weight: bold; font-size: .8rem; text-decoration: none; touch-action: manipulation; }
+.top-btn:hover { color: #fff; border-color: #666; }
+#sound-gate { background: #e67e22; color: #fff; border: none; }
+#sound-gate.active { background: #1f9d4d; opacity: .85; }
+#sound-gate.ringing { animation: pulse .5s infinite; background: #f1c40f; color: #000; }
+@keyframes pulse { 0%{opacity:1} 50%{opacity:.5} 100%{opacity:1} }
+.count-pill { font-family: 'Oswald'; background: #1a1a1a; border: 1px solid #333; border-radius: 20px; padding: 6px 14px; color: var(--brand-tan); font-size: .95rem; }
+
+/* tickets */
+#grid { display: grid; grid-template-columns: repeat(auto-fill, minmax(330px, 1fr)); gap: 18px; padding: 18px 20px 40px; align-items: start; }
+.empty { grid-column: 1 / -1; text-align: center; color: #3a3a3a; font-family: 'Oswald'; font-size: 2rem; letter-spacing: 3px; padding: 120px 0; }
+.ticket { position: relative; background: #1e2a3a; border: 2px solid #3d5470; border-top: 10px solid #ffc107; box-shadow: 0 4px 14px rgba(0,0,0,.5); border-radius: 10px; padding: 14px; overflow: hidden; }
+.ticket.late { border-top-color: #e67e22; }
+.ticket.very-late { border-top-color: var(--danger); }
+.ticket.is-new { animation: newflash 1.2s ease-out 2; }
+@keyframes newflash { 0%,100% { box-shadow: 0 0 0 0 rgba(197,179,149,0); } 50% { box-shadow: 0 0 0 6px rgba(197,179,149,.6); } }
+.ticket-head { display: flex; justify-content: space-between; align-items: baseline; gap: 8px; margin-bottom: 4px; }
+.ticket-table { font-family: 'Oswald'; font-size: 1.7rem; color: var(--brand-tan); letter-spacing: 1px; word-break: break-word; }
+.ticket-timer { font-family: 'Oswald'; font-size: 1.3rem; color: #bbb; white-space: nowrap; }
+.ticket.late .ticket-timer { color: #e67e22; }
+.ticket.very-late .ticket-timer { color: var(--danger); }
+.ticket-meta { font-size: .72rem; color: #9fb0c6; margin-bottom: 12px; }
+
+/* one dish = one coloured box with a big READY button */
+.dish { border-radius: 8px; padding: 12px; margin-bottom: 10px; border: 2px solid rgba(255,255,255,.12); transition: background .25s; }
+.dish-top { display: flex; align-items: center; gap: 12px; }
+.dish-qty { font-family: 'Oswald'; font-size: 2.1rem; line-height: 1; min-width: 56px; text-align: center; background: rgba(0,0,0,.28); border-radius: 8px; padding: 8px 6px; }
+.dish-name { font-family: 'Oswald'; font-size: 1.55rem; line-height: 1.15; text-transform: uppercase; letter-spacing: .5px; word-break: break-word; }
+.dish-wait { font-size: .72rem; opacity: .8; margin-top: 3px; letter-spacing: .5px; }
+.ready-btn { display: block; width: 100%; margin-top: 12px; padding: 18px 10px; border: none; border-radius: 8px; font-family: 'Oswald'; font-size: 1.5rem; letter-spacing: 2px; cursor: pointer; touch-action: manipulation; background: rgba(255,255,255,.92); color: #111; box-shadow: 0 3px 0 rgba(0,0,0,.35); }
+.ready-btn:active { transform: translateY(2px); box-shadow: 0 1px 0 rgba(0,0,0,.35); }
+.ready-btn:disabled { opacity: .6; }
+.dish.ready { background: var(--ready) !important; color: #fff !important; }
+.dish.ready .ready-btn { background: rgba(0,0,0,.28); color: #fff; box-shadow: none; font-size: 1.05rem; }
+.dish.ready .dish-name { text-decoration: line-through; text-decoration-thickness: 2px; opacity: .9; }
+
+/* "all dishes ready" banner */
+.done-overlay { position: absolute; inset: 0; background: rgba(31,157,77,.96); display: flex; flex-direction: column; align-items: center; justify-content: center; gap: 10px; font-family: 'Oswald'; letter-spacing: 4px; font-size: 2.4rem; animation: popin .25s ease-out; z-index: 3; }
+.done-overlay i { font-size: 3.4rem; }
+.done-overlay small { font-size: .85rem; letter-spacing: 1px; font-family: sans-serif; opacity: .9; }
+@keyframes popin { from { transform: scale(.9); opacity: 0; } to { transform: scale(1); opacity: 1; } }
+
+#fs-exit { display: none; position: fixed; top: 10px; right: 10px; z-index: 9500; width: 52px; height: 52px; border-radius: 50%; border: 2px solid #fff; background: rgba(160,30,30,.92); color: #fff; font-size: 1.5rem; cursor: pointer; touch-action: manipulation; }
+body.is-fs #fs-exit { display: block; }
+#fs-back { display: none; position: fixed; left: 50%; top: 14px; transform: translateX(-50%); z-index: 9500; background: #e67e22; color: #fff; border: none; padding: 14px 22px; border-radius: 8px; font-family: 'Oswald'; font-size: 1.1rem; letter-spacing: 1px; cursor: pointer; }
+#toast { position: fixed; bottom: 18px; left: 50%; transform: translateX(-50%); background: #7a1f1d; color: #fff; padding: 12px 20px; border-radius: 8px; font-size: .9rem; display: none; z-index: 9000; max-width: 92vw; }
+
+/* recently served drawer */
+.recent-back { display: none; position: fixed; inset: 0; background: rgba(0,0,0,.6); z-index: 8000; }
+.recent-panel { position: fixed; top: 0; right: 0; bottom: 0; width: 420px; max-width: 100vw; background: #111; border-left: 1px solid #333; z-index: 8001; display: none; flex-direction: column; }
+body.recent-open .recent-back { display: block; }
+body.recent-open .recent-panel { display: flex; }
+.recent-head { display: flex; justify-content: space-between; align-items: center; padding: 14px 16px; border-bottom: 1px solid #262626; }
+.recent-head h2 { font-family: 'Oswald'; color: var(--brand-tan); letter-spacing: 2px; margin: 0; font-size: 1.2rem; }
+.recent-list { overflow-y: auto; padding: 12px 14px 30px; flex: 1; -webkit-overflow-scrolling: touch; }
+.r-card { background: #16241a; border: 1px solid #245c38; border-left: 6px solid var(--ready); border-radius: 8px; padding: 10px 12px; margin-bottom: 10px; }
+.r-head { display: flex; justify-content: space-between; align-items: baseline; gap: 8px; }
+.r-table { font-family: 'Oswald'; font-size: 1.3rem; color: var(--brand-tan); letter-spacing: 1px; }
+.r-ago { font-size: .75rem; color: var(--ready-bright); white-space: nowrap; }
+.r-meta { font-size: .7rem; color: #8aa; margin: 2px 0 8px; }
+.r-item { font-size: .95rem; padding: 2px 0; }
+.r-item b { font-family: 'Oswald'; color: #fff; margin-right: 6px; }
+.r-undo { margin-top: 8px; width: 100%; background: transparent; color: #e0a040; border: 1px solid #6b5020; padding: 10px; border-radius: 6px; cursor: pointer; font-weight: bold; font-size: .8rem; touch-action: manipulation; }
+.r-closed { margin-top: 6px; font-size: .68rem; color: #6c8; letter-spacing: .5px; }
+.r-empty { text-align: center; color: #444; font-family: 'Oswald'; letter-spacing: 2px; padding: 60px 0; }
+</style>
+</head>
+<body>
+
+<div id="login-overlay">
+    <div class="login-box">
+        <h2 style="font-family:'Oswald'; color:var(--brand-tan); margin:0; letter-spacing:2px;">KITCHEN LOGIN</h2>
+        <form autocomplete="off" onsubmit="event.preventDefault(); doLogin();">
+            <input type="text" id="user-input" name="origin_kds_user" class="login-input" placeholder="Username"
+                   autocomplete="off" autocorrect="off" autocapitalize="off" spellcheck="false" data-lpignore="true" data-1p-ignore data-bwignore>
+            <input type="password" id="pass-input" name="origin_kds_pin" class="login-input" placeholder="PIN" maxlength="6" inputmode="numeric"
+                   autocomplete="new-password" data-lpignore="true" data-1p-ignore data-bwignore>
+            <button type="submit" class="btn-main">OPEN KITCHEN SCREEN</button>
+        </form>
+        <div id="login-error" style="color:var(--danger); font-size:.8rem; margin-top:10px; min-height:16px;"></div>
+    </div>
+</div>
+
+<div id="app">
+    <div class="topbar">
+        <div>
+            <h1><i class="fas fa-fire-burner"></i> KITCHEN DISPLAY</h1>
+            <div class="sub"><i class="fas fa-circle"></i> LIVE - <span id="who"></span></div>
+        </div>
+        <div class="top-actions">
+            <span class="count-pill" id="countPill">0 open</span>
+            <button class="top-btn" onclick="openRecent()" title="Last 10 served orders"><i class="fas fa-clock-rotate-left"></i> RECENT</button>
+            <button id="sound-gate" class="top-btn" onclick="enableAudio()"><i class="fas fa-volume-up"></i> ACTIVATE SOUND</button>
+            <button class="top-btn" onclick="toggleFullscreen()" title="Full screen"><i class="fas fa-expand"></i></button>
+            <button class="top-btn" onclick="doLogout()" title="Log out"><i class="fas fa-sign-out-alt"></i></button>
+        </div>
+    </div>
+    <div id="grid"><div class="empty">NO OPEN ORDERS</div></div>
+</div>
+<button id="fs-exit" onclick="exitFullscreenNow()" title="Exit full screen (or press Esc)"><i class="fas fa-xmark"></i></button>
+<button id="fs-back" onclick="goFullscreen()"><i class="fas fa-expand"></i> BACK TO FULL SCREEN</button>
+<div class="recent-back" onclick="closeRecent()"></div>
+<div class="recent-panel" id="recent-panel">
+    <div class="recent-head"><h2><i class="fas fa-clock-rotate-left"></i> LAST 10 SERVED</h2>
+        <button class="top-btn" onclick="closeRecent()"><i class="fas fa-xmark"></i></button></div>
+    <div class="recent-list" id="recent-list"></div>
+</div>
+<div id="toast"></div>
+
+
+<script src="kds.js"></script>
+</body>
+</html>
