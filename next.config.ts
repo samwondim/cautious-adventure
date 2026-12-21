@@ -18,8 +18,9 @@ const nextConfig: NextConfig = {
       // The legacy report, admin and backup URLs, kept working for the links in cashier.js and old bookmarks.
       // Next passes the query string (`?start=&end=&view=`) on to the destination.
       { source: '/report.html', destination: '/reports/daily' },
+      { source: '/kds_report.html', destination: '/reports/kitchen' },
       // Still being rebuilt: these show a placeholder until their page is built.
-      ...['kds_report', 'receipts_report', 'admin', 'backup'].map((page) => ({
+      ...['receipts_report', 'admin', 'backup'].map((page) => ({
         source: `/${page}.html`,
         destination: '/coming-soon',
       })),

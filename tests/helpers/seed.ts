@@ -1,5 +1,5 @@
 /** Insert fixtures straight into a test database. Money is in cents; times are UTC ISO strings. */
-import { menuCategories, menuItems, orderItems, orders, paymentReceipts, requests, settings } from '../../src/db/schema';
+import { kdsLog, menuCategories, menuItems, orderItems, orders, paymentReceipts, requests, settings } from '../../src/db/schema';
 import type { TestApp } from './app';
 
 export function setSetting(app: TestApp, key: string, value: string): void {
@@ -130,4 +130,36 @@ export function addCompletedOrder(app: TestApp, o: CompletedSeed): number {
     app.db.insert(orderItems).values({ orderId: id, itemName: i.name, priceCents: i.priceCents, quantity: i.quantity, kdsStatus: 'none', kdsSentAt: o.completedAt }).run();
   }
   return id;
+}
+
+export interface KdsLogSeed {
+  orderId: number;
+  orderItemId?: number;
+  menuItemId: number;
+  table?: string;
+  name: string;
+  quantity?: number;
+  readyAt: string;
+  prepSeconds?: number | null;
+  readyBy?: string;
+}
+
+/** A kitchen-log line. The order and order item need not exist: the legacy history has lines for deleted ones. */
+export function addKdsLog(app: TestApp, k: KdsLogSeed): number {
+  return app.db
+    .insert(kdsLog)
+    .values({
+      orderId: k.orderId,
+      orderItemId: k.orderItemId ?? 0,
+      menuItemId: k.menuItemId,
+      tableNo: k.table ?? '5',
+      itemName: k.name,
+      quantity: k.quantity ?? 1,
+      sentAt: new Date(Date.parse(k.readyAt) - (k.prepSeconds ?? 0) * 1000).toISOString(),
+      readyAt: k.readyAt,
+      prepSeconds: k.prepSeconds === undefined ? 60 : k.prepSeconds,
+      readyBy: k.readyBy ?? 'Cook',
+    })
+    .returning({ id: kdsLog.id })
+    .get().id;
 }

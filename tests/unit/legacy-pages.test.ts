@@ -98,7 +98,7 @@ describe('error messages on the cashier page', () => {
 describe('legacy URLs of the phase 6 pages', () => {
   it('rewrites the legacy report, admin and backup URLs to their new pages (or the placeholder until they are built)', async () => {
     const rewrites = (await nextConfig.rewrites!()) as { source: string; destination: string }[];
-    const moved: Record<string, string> = { report: '/reports/daily' };
+    const moved: Record<string, string> = { report: '/reports/daily', kds_report: '/reports/kitchen' };
     for (const page of ['report', 'kds_report', 'receipts_report', 'admin', 'backup']) {
       expect(rewrites).toContainEqual({ source: `/${page}.html`, destination: moved[page] ?? '/coming-soon' });
       expect(existsSync(path.join(publicDir, `${page}.html`)), `${page}.html must not be served from public/`).toBe(false);
