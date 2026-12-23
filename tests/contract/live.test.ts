@@ -169,3 +169,28 @@ describe('POST /api/v1/live/ping', () => {
     expect(res.body.error).toBe('bad_origin');
   });
 });
+
+describe('the versions of the followed reads (23.8)', () => {
+  it('answers the numbers of the topics the read reflects, and newer ones after a write', async () => {
+    const orders = (await v1('GET', 'orders', cashier)).body.versions;
+    expect(Object.keys(orders).sort()).toEqual(['orders', 'settings']);
+    const before = (await v1('GET', 'requests', cashier)).body.versions;
+    expect(before).toEqual({ requests: expect.any(Number) });
+    addRequest(app, 'waiter', '12');
+    const after = (await v1('GET', 'requests', cashier)).body;
+    expect(after.requests).toHaveLength(1);
+    expect(after.versions.requests).toBeGreaterThan(before.requests);
+    expect((await v1('GET', 'orders', cashier)).body.versions).toEqual(orders);
+  });
+
+  it('gives the kitchen only its own topics, and reads that no screen follows none', async () => {
+    expect(Object.keys((await v1('GET', 'kds/orders', kitchen)).body.versions).sort()).toEqual(['menu', 'orders']);
+    expect((await v1('GET', 'config', cashier)).body.versions).toBeUndefined();
+  });
+
+  it('matches the stream, so a screen that read just before connecting has nothing to read again', async () => {
+    const read = (await v1('GET', 'menu', cashier)).body.versions;
+    const { reader } = await connect(cashier, 'topics=menu');
+    expect(versionsOf(reader)).toEqual([read]);
+  });
+});

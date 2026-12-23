@@ -41,13 +41,13 @@ export const v1Routes: readonly V1Route[] = [
 
   // ---- reads polled by the screens ----
   route({ method: 'GET', path: 'config', endpoint: 'get_menu', roles: ALL_SCREEN, run: ({ app }) => configV1(app) }),
-  route({ method: 'GET', path: 'orders', endpoint: 'get_orders', roles: ALL_SCREEN, run: ({ app, staff }) => ordersV1(app, staff) }),
-  route({ method: 'GET', path: 'completed', endpoint: 'get_completed', roles: ALL_SCREEN, run: ({ app, staff }) => ({ orders: listCompletedToday(app, staff) }) }),
-  route({ method: 'GET', path: 'menu', endpoint: 'get_menu', roles: ALL_SCREEN, run: ({ app }) => menuV1(app) }),
-  route({ method: 'GET', path: 'requests', endpoint: 'get_requests', roles: ALL_SCREEN, run: ({ app }) => ({ requests: listOpenRequests(app) }) }),
-  route({ method: 'GET', path: 'waiters', endpoint: 'get_waiters', roles: STAFF_DESK, run: ({ app }) => ({ waiters: listWaiters(app) }) }),
-  route({ method: 'GET', path: 'kds/orders', endpoint: 'kds_orders', roles: KITCHEN_SCREEN, run: ({ app }) => ({ orders: listKitchenOrders(app) }) }),
-  route({ method: 'GET', path: 'kds/recent', endpoint: 'kds_recent', roles: KITCHEN_SCREEN, run: ({ app }) => ({ orders: listRecentlyReady(app) }) }),
+  route({ method: 'GET', path: 'orders', endpoint: 'get_orders', roles: ALL_SCREEN, topics: ['orders', 'settings'], run: ({ app, staff }) => ordersV1(app, staff) }),
+  route({ method: 'GET', path: 'completed', endpoint: 'get_completed', roles: ALL_SCREEN, topics: ['orders'], run: ({ app, staff }) => ({ orders: listCompletedToday(app, staff) }) }),
+  route({ method: 'GET', path: 'menu', endpoint: 'get_menu', roles: ALL_SCREEN, topics: ['menu'], run: ({ app }) => menuV1(app) }),
+  route({ method: 'GET', path: 'requests', endpoint: 'get_requests', roles: ALL_SCREEN, topics: ['requests'], run: ({ app }) => ({ requests: listOpenRequests(app) }) }),
+  route({ method: 'GET', path: 'waiters', endpoint: 'get_waiters', roles: STAFF_DESK, topics: ['staff'], run: ({ app }) => ({ waiters: listWaiters(app) }) }),
+  route({ method: 'GET', path: 'kds/orders', endpoint: 'kds_orders', roles: KITCHEN_SCREEN, topics: ['orders', 'menu'], run: ({ app }) => ({ orders: listKitchenOrders(app) }) }),
+  route({ method: 'GET', path: 'kds/recent', endpoint: 'kds_recent', roles: KITCHEN_SCREEN, topics: ['orders'], run: ({ app }) => ({ orders: listRecentlyReady(app) }) }),
   route({ method: 'GET', path: 'settings/no-receipt-names', endpoint: 'no_receipt_names', roles: ALL_SCREEN, run: ({ app }) => ({ names: readNoReceiptNames(app.db) }) }),
 
   // ---- orders ----

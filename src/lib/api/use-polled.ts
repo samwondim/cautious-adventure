@@ -2,6 +2,7 @@
 
 import { useCallback, useEffect, useRef, useState } from 'react';
 import type { ApiResult } from './types';
+import { createVersionGate } from '../live/gate';
 import { useLive } from '../live/provider';
 import type { LiveTopic } from '../live/topics';
 import { createPoller, type Poller } from './poller';
@@ -21,6 +22,9 @@ export interface PolledState<T> {
  * not up, it polls: same interval as the legacy page, also while the tab is hidden (it keeps the session alive and the
  * alerts coming). `onData` runs with every good answer before the state changes, which is where the screens compare
  * with the previous answer to decide on an alert. `paused` holds back ticks and changes, never a manual refresh.
+ *
+ * A read that answers its `versions` is read again only when the stream reports newer numbers (23.8), so opening a
+ * screen reads each endpoint once, not again on the stream's first event.
  */
 export function usePolled<T extends object>(
   fetcher: () => Promise<ApiResult<T>>,
@@ -42,6 +46,8 @@ export function usePolled<T extends object>(
 
   useEffect(() => {
     if (!enabled) return;
+    const followed = topics ? (topics.split(',') as LiveTopic[]) : [];
+    const gate = createVersionGate(followed);
     const p = createPoller<ApiResult<T>>({
       fetch: () => latest.current.fetcher(),
       intervalMs,
@@ -53,6 +59,8 @@ export function usePolled<T extends object>(
           latest.current.onData?.(result);
           setData(result);
           setError(null);
+          // The stream already said there is newer data than this answer saw: read again, after this one.
+          if (live && followed.length && gate.read((result as { versions?: unknown }).versions)) p.notify();
         } else {
           setError(result.error);
           latest.current.onError?.(result.error);
@@ -66,7 +74,12 @@ export function usePolled<T extends object>(
     if (live && topics) {
       const follow = () => p.setLive(live.status() === 'live');
       follow();
-      off.push(live.onStatus(follow), live.subscribe(topics.split(',') as LiveTopic[], () => p.notify()));
+      off.push(
+        live.onStatus(follow),
+        live.subscribe(followed, (versions) => {
+          if (gate.event(versions)) p.notify();
+        }),
+      );
     }
     p.start();
     return () => {

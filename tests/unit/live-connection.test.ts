@@ -61,6 +61,7 @@ describe('createLiveConnection', () => {
     expect([orders.mock.calls.length, menu.mock.calls.length]).toEqual([1, 1]);
     source().emit('versions', { orders: 2, menu: 1 });
     expect([orders.mock.calls.length, menu.mock.calls.length]).toEqual([2, 1]);
+    expect(orders).toHaveBeenLastCalledWith({ orders: 2, menu: 1 });
     connection.stop();
   });
 

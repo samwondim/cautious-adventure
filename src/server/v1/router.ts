@@ -5,7 +5,9 @@
  * `{ok, ...}` envelope live here once.
  */
 import type { ZodType } from 'zod';
+import type { Db } from '../../db/client';
 import type { StaffRole } from '../../db/schema';
+import type { LiveTopic, TopicVersions } from '../../lib/live/topics';
 import { isSameOrigin, isStateChanging } from '../auth/csrf';
 import { requireStaff, type Call } from '../auth/guard';
 import { json, jsonError, readJson } from '../auth/http';
@@ -13,6 +15,8 @@ import type { SessionStaff } from '../auth/sessions';
 import type { AppContext } from '../context';
 import { DomainError } from '../domain/errors';
 import { refusal } from '../legacy/support';
+import { allowedTopics } from '../live/stream';
+import { versionReader, type Versions } from '../live/watcher';
 
 export type V1Method = 'GET' | 'POST';
 
@@ -32,6 +36,8 @@ export type V1Result = object | void | Response;
 export interface V1Route {
   method: V1Method;
   segments: string[];
+  /** The live topics whose `versions` the answer carries, if any. */
+  topics?: readonly LiveTopic[];
   handle(call: Call, params: Record<string, number>): Promise<Response>;
 }
 
@@ -43,6 +49,11 @@ interface RouteDefinition<B> {
   endpoint: string;
   roles: readonly StaffRole[];
   body?: ZodType<B>;
+  /**
+   * The live topics this read reflects. The answer then carries `versions`, read before the data: a screen compares
+   * them with the stream's, so it reads again only when the data changed after it was read (PORT_PLAN.md 23.8).
+   */
+  topics?: readonly LiveTopic[];
   run(ctx: V1Context<B>): V1Result | Promise<V1Result>;
 }
 
@@ -50,6 +61,7 @@ export function route<B = undefined>(def: RouteDefinition<B>): V1Route {
   return {
     method: def.method,
     segments: def.path.split('/'),
+    topics: def.topics,
     async handle(call, params) {
       const guarded: Call = { ...call, endpoint: def.endpoint };
       const auth = requireStaff(guarded, def.roles);
@@ -61,16 +73,29 @@ export function route<B = undefined>(def: RouteDefinition<B>): V1Route {
         if (!parsed.success) return jsonError('invalid_request');
         body = parsed.data;
       }
+      // Before the data: a change in between makes these older than the data, which costs a read, never a miss.
+      const versions = def.topics ? versionsFor(call.app.db, auth.staff.role, def.topics) : undefined;
       try {
         const result = await def.run({ app: call.app, call: guarded, staff: auth.staff, params, body, query: new URL(call.req.url).searchParams });
         if (result instanceof Response) return result;
-        return json({ ok: true, ...(result ?? {}) });
+        return json(versions ? { ok: true, ...(result ?? {}), versions } : { ok: true, ...(result ?? {}) });
       } catch (err) {
         if (err instanceof DomainError) return refusal(err);
         throw err;
       }
     },
   };
+}
+
+const readers = new WeakMap<Db, () => Versions>();
+
+/** The current numbers of the topics, among those the role may follow. */
+function versionsFor(db: Db, role: StaffRole, topics: readonly LiveTopic[]): TopicVersions {
+  let read = readers.get(db);
+  if (!read) readers.set(db, (read = versionReader(db)));
+  const all = read();
+  const mine = new Set(allowedTopics(role, null));
+  return Object.fromEntries(topics.filter((t) => mine.has(t)).map((t) => [t, all[t]]));
 }
 
 const ID = /^[1-9]\d{0,9}$/;

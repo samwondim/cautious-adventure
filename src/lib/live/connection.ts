@@ -40,8 +40,8 @@ export interface LiveConnection {
   status(): LiveStatus;
   /** Told when `status()` changes. */
   onStatus(listener: () => void): () => void;
-  /** Told when the version of one of these topics differs from the last one seen. */
-  subscribe(topics: readonly LiveTopic[], listener: () => void): () => void;
+  /** Told, with the stream's numbers, when the version of one of these topics differs from the last one seen. */
+  subscribe(topics: readonly LiveTopic[], listener: (versions: TopicVersions) => void): () => void;
   /** The tab is visible again or the network is back: do not wait for a timer to find out what happened meanwhile. */
   wake(): void;
   /** The network is gone. */
@@ -54,7 +54,7 @@ export function createLiveConnection(options: LiveOptions): LiveConnection {
   const url = `/api/v1/live?topics=${options.topics.join(',')}`;
 
   const statusListeners = new Set<() => void>();
-  const topicListeners = new Set<{ topics: readonly LiveTopic[]; listener: () => void }>();
+  const topicListeners = new Set<{ topics: readonly LiveTopic[]; listener: (versions: TopicVersions) => void }>();
   /** Kept across reconnects: a topic that did not move while the stream was away is not read again. */
   const seen: TopicVersions = {};
 
@@ -125,7 +125,7 @@ export function createLiveConnection(options: LiveOptions): LiveConnection {
       const changed = LIVE_TOPICS.filter((t) => next[t] !== undefined && next[t] !== seen[t]);
       for (const t of changed) seen[t] = next[t];
       setStatus('live'); // Before the listeners fetch, so their timers are already off.
-      for (const s of [...topicListeners]) if (s.topics.some((t) => changed.includes(t))) s.listener();
+      for (const s of [...topicListeners]) if (s.topics.some((t) => changed.includes(t))) s.listener({ ...seen });
     });
     mine.addEventListener('ping', () => {
       if (source === mine) heard();
