@@ -175,7 +175,7 @@ export function PaymentDialog({
     split_mismatch: () => `The two payment amounts must add up to the total (${formatBirr(total)}).`,
   };
 
-  async function confirm() {
+  async function submitPayment() {
     setError(null);
     setTipInvalid(false);
     if (stale) {
@@ -438,7 +438,7 @@ export function PaymentDialog({
             {error}
           </p>
         )}
-        <Button type="button" className="min-h-12 w-full" disabled={busy} aria-busy={busy} onClick={confirm}>
+        <Button type="button" className="min-h-12 w-full" disabled={busy} aria-busy={busy} onClick={submitPayment}>
           {busy && <Loader2 aria-hidden className="animate-spin" />}
           {busy ? (isWaitress ? 'Sending' : 'Saving') : isWaitress ? 'Send to cashier' : 'Complete and save'}
         </Button>

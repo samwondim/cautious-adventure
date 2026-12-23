@@ -193,3 +193,23 @@ describe('the menu browser', () => {
     expect(markup).toContain('aria-label="One less Chef&#x27;s Rice"');
   });
 });
+
+describe('names with an apostrophe or markup (A14)', () => {
+  it('draws a menu tile for "Chef\'s Rice" with the id in a data attribute and no inline script', () => {
+    const markup = renderToStaticMarkup(
+      <OrderBuilder
+        menu={{ items: [{ id: 4, name: "Chef's <i>Rice</i>", price_cents: 25000, category: "Chef's", description: '', image: null, in_stock: true, show_public: true, kds_enabled: true, kds_color: null, category_sends_to_kitchen: true }], categories: [] }}
+        customItems={[]}
+        cart={[]}
+        onChange={() => undefined}
+        totalLabel="Total"
+      >
+        <span />
+      </OrderBuilder>,
+    );
+    expect(markup).toContain('data-menu-id="4"');
+    expect(markup).toContain('Chef&#x27;s &lt;i&gt;Rice&lt;/i&gt;');
+    expect(markup).not.toMatch(/onclick=/);
+    expect(markup).not.toContain('<i>Rice');
+  });
+});

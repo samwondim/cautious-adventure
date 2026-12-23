@@ -383,8 +383,8 @@ describe('kds_recent', () => {
   });
 });
 
-describe('the JSON the legacy pages read', () => {
-  // Every property that cashier.js and kds.js read from each response (see public/cashier.js, public/kds.js).
+describe('the JSON the legacy endpoints send', () => {
+  // Every property the retired cashier.js and kds.js read from each response. /api/v1 reshapes these (src/server/v1/read-models.ts); the legacy endpoints stay until phase 9.
   const MENU = ['id', 'name', 'price', 'category', 'description', 'image', 'in_stock', 'show_public', 'kds_enabled', 'kds_color'];
   const ORDER = ['id', 'table_no', 'created_at', 'age_seconds', 'source', 'waiter_name', 'needs_receipt', 'receipt_sent_at', 'receipt_sent_by', 'receipts', 'items'];
   const ORDER_ITEM = ['id', 'item_name', 'price', 'quantity', 'kds_status'];

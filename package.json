@@ -18,8 +18,7 @@
     "db:verify": "tsx scripts/verify-import.ts",
     "backup:snapshot": "tsx scripts/backup-snapshot.ts",
     "reset:set-pin": "tsx scripts/set-master-pin.ts",
-    "staff:bootstrap": "tsx scripts/bootstrap-admin.ts",
-    "vendor:assets": "tsx scripts/vendor-assets.ts"
+    "staff:bootstrap": "tsx scripts/bootstrap-admin.ts"
   },
   "dependencies": {
     "@tailwindcss/turbopack": "^4.3.5",
