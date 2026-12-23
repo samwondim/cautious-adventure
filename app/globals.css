@@ -73,3 +73,14 @@
     padding: 0 !important;
   }
 }
+
+/* A new kitchen ticket pulses twice (PORT_PLAN.md 20.3 K7). The reduced-motion rule above cuts it to nothing. */
+@keyframes ticket-new {
+  0%,
+  100% {
+    box-shadow: 0 0 0 0 transparent;
+  }
+  50% {
+    box-shadow: 0 0 0 6px var(--accent);
+  }
+}

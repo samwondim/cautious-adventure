@@ -1,6 +1,6 @@
 import { describe, expect, it } from 'vitest';
 import type { ApiKdsOrder } from '../../../src/lib/api/types';
-import { FLASH_MS, elapsedSince, findNewTickets, fmtAgo, fmtTimer, lateness, makeFlash, openCount, pruneFlashes, textOn, visibleTickets } from '../../../src/lib/screens/kds-board';
+import { FLASH_MS, elapsedSince, findNewTickets, fmtAgo, fmtTimer, lateness, makeFlash, openCount, pruneFlashes, readyErrorMessage, textOn, visibleTickets } from '../../../src/lib/screens/kds-board';
 
 const order = (id: number, status: 'pending' | 'ready' = 'pending'): ApiKdsOrder => ({
   id,
@@ -92,5 +92,14 @@ describe('tickets and the completed flash', () => {
     expect(next.fresh).toEqual([3]);
     const flashing = findNewTickets(new Set([1]), [order(1), order(2)], { 2: makeFlash(order(2), 0, 0) });
     expect(flashing.fresh).toEqual([]);
+  });
+});
+
+describe('readyErrorMessage', () => {
+  it('uses the legacy kitchen sentences and a connection hint for anything else', () => {
+    expect(readyErrorMessage('order_not_editable')).toBe('That order was already closed by the cashier.');
+    expect(readyErrorMessage('not_allowed')).toBe('This account cannot mark items ready.');
+    expect(readyErrorMessage('network_error')).toContain('Check the connection');
+    expect(readyErrorMessage(undefined)).toContain('tap again');
   });
 });

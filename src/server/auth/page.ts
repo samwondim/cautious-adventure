@@ -22,14 +22,14 @@ export const getSessionStaff = cache(async (): Promise<SessionStaff | null> => {
 export type PageAccess = { ok: true; staff: SessionStaff } | { ok: false; staff: SessionStaff };
 
 /**
- * No session sends the visitor to the login page and back to `next` afterwards. The kitchen account is always sent
- * to its own screen. Another role gets `ok: false`, and the page shows "not allowed" (no `forbidden()`, which needs
+ * No session sends the visitor to the login page and back to `next` afterwards. The kitchen account is sent to its own
+ * screen from any page that does not list the `kitchen` role. Another role gets `ok: false`, and the page shows "not allowed" (no `forbidden()`, which needs
  * the experimental `authInterrupts` flag).
  */
 export async function getPageStaff(roles: readonly StaffRole[], next: string): Promise<PageAccess> {
   const staff = await getSessionStaff();
   if (!staff) redirect(`/login?next=${encodeURIComponent(next)}`);
-  if (staff.role === 'kitchen') redirect('/kds.html');
+  if (staff.role === 'kitchen' && !roles.includes('kitchen')) redirect('/kds.html');
   return { ok: roles.includes(staff.role), staff };
 }
 

@@ -92,3 +92,19 @@ export function findNewTickets(known: ReadonlySet<number> | null, orders: readon
 }
 
 export const openCount = (tickets: readonly Ticket[]): number => tickets.filter((t) => !t.flash).length;
+
+/** What the kitchen sees when a tap on READY is refused (the sentences of the legacy kitchen page). */
+export function readyErrorMessage(code: string | undefined): string {
+  switch (code) {
+    case 'order_not_editable':
+      return 'That order was already closed by the cashier.';
+    case 'not_a_kitchen_item':
+      return 'That item does not go to the kitchen.';
+    case 'not_allowed':
+      return 'This account cannot mark items ready.';
+    case 'too_many_attempts':
+      return 'Too many requests. Wait a moment and tap again.';
+    default:
+      return 'Could not save. Check the connection and tap again.';
+  }
+}

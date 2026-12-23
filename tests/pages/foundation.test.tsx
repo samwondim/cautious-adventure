@@ -61,9 +61,10 @@ describe('getPageStaff', () => {
     expect((await getPageStaff(['admin'], '/x')).ok).toBe(false);
   });
 
-  it('always sends the kitchen account to its own screen', async () => {
+  it('sends the kitchen account to its own screen from a page that does not list it, and lets it into one that does', async () => {
     await signInAs(app, 'Kitchen', 'kitchen');
-    expect(await redirectOf(() => getPageStaff(['admin', 'kitchen'], '/x'))).toBe('/kds.html');
+    expect(await redirectOf(() => getPageStaff(['admin', 'cashier'], '/x'))).toBe('/kds.html');
+    expect((await getPageStaff(['admin', 'kitchen'], '/kds')).ok).toBe(true);
   });
 
   it('refuses a token that is not shaped like ours, without a database lookup', async () => {
