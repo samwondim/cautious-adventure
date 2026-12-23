@@ -1,7 +1,7 @@
 import { NotAllowed } from '@/components/shell/NotAllowed';
 import { param } from '@/lib/query';
 import { getPageStaff } from '@/server/auth/page';
-import { getAppContext } from '@/server/context';
+import { pageAppContext } from '@/server/page-context';
 import { STAFF_PALETTE } from '@/server/domain/staff-admin';
 import { LOGIN_LOG_LIMIT, listLoginLog, listStaff, staffCards, STAFF_VIEW_ROLES } from '@/server/domain/staff-view';
 import { StaffAccessView } from './StaffAccessView';
@@ -17,7 +17,7 @@ export default async function StaffAccessPage({ searchParams }: { searchParams: 
   const access = await getPageStaff(STAFF_VIEW_ROLES, `/admin/staff${view === 'all' ? '' : `?view=${view}`}`);
   if (!access.ok) return <NotAllowed role={access.staff.role} />;
 
-  const app = getAppContext();
+  const app = await pageAppContext();
   return (
     <StaffAccessView
       currentId={access.staff.id}

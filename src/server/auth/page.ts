@@ -10,13 +10,13 @@ import { cookies } from 'next/headers';
 import { redirect } from 'next/navigation';
 import type { StaffRole } from '../../db/schema';
 import { failure } from '../../lib/action-result';
-import { getAppContext } from '../context';
+import { pageAppContext } from '../page-context';
 import { authenticateToken, SESSION_COOKIE, type SessionStaff } from './sessions';
 
 /** The signed-in staff member, or null. Looked up once per request. */
 export const getSessionStaff = cache(async (): Promise<SessionStaff | null> => {
   const token = (await cookies()).get(SESSION_COOKIE)?.value;
-  return authenticateToken(getAppContext(), token)?.staff ?? null;
+  return authenticateToken(await pageAppContext(), token)?.staff ?? null;
 });
 
 export type PageAccess = { ok: true; staff: SessionStaff } | { ok: false; staff: SessionStaff };

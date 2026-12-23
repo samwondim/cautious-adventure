@@ -1,7 +1,7 @@
 import { NotAllowed } from '@/components/shell/NotAllowed';
 import { param, queryString } from '@/lib/query';
 import { getPageStaff } from '@/server/auth/page';
-import { getAppContext } from '@/server/context';
+import { pageAppContext } from '@/server/page-context';
 import { KITCHEN_ROLES, kitchenReport } from '@/server/domain/reports/kitchen';
 import { resolveRange } from '@/server/domain/reports/range';
 import { KitchenReportView } from './KitchenReportView';
@@ -16,7 +16,7 @@ export default async function KitchenReportPage({ searchParams }: { searchParams
   const access = await getPageStaff(KITCHEN_ROLES, `/reports/kitchen${queryString({ start: param(query.start), end: param(query.end), show, page: param(query.page) })}`);
   if (!access.ok) return <NotAllowed role={access.staff.role} />;
 
-  const app = getAppContext();
+  const app = await pageAppContext();
   const { range, error } = resolveRange({ start: param(query.start), end: param(query.end) }, app.now());
   const report = kitchenReport(app, access.staff, range, { onlyDifferences: show === 'diff', page: Number(param(query.page)) || 1 });
   return <KitchenReportView report={report} error={error} />;

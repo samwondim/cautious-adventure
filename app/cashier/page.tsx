@@ -5,7 +5,7 @@ import { CashierScreen } from '@/components/screens/cashier/CashierScreen';
 import { addisToday } from '@/lib/screens/report-range';
 import { THEME_COOKIE, parseTheme } from '@/lib/theme';
 import { getPageStaff } from '@/server/auth/page';
-import { getAppContext } from '@/server/context';
+import { pageAppContext } from '@/server/page-context';
 import { configV1 } from '@/server/v1/read-models';
 
 export const metadata: Metadata = { title: 'Cashier', robots: { index: false } };
@@ -20,7 +20,7 @@ export default async function CashierPage() {
       </main>
     );
   }
-  const app = getAppContext();
+  const app = await pageAppContext();
   const { staff } = access;
   const theme = parseTheme((await cookies()).get(THEME_COOKIE)?.value);
   return <CashierScreen staff={{ id: staff.id, name: staff.name, role: staff.role as 'admin' | 'cashier' | 'waitress' }} config={configV1(app)} theme={theme} today={addisToday(app.now())} />;

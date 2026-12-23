@@ -40,9 +40,19 @@ type Holder = { ctx?: AppContext };
 const globalHolder = globalThis as typeof globalThis & { __originApp?: Holder };
 const holder: Holder = (globalHolder.__originApp ??= {});
 
-/** The shared context. The database opens (and migrates) on first use, never at import time. */
+/** What Next sets in `NEXT_PHASE` while `next build` runs (`PHASE_PRODUCTION_BUILD` in next/constants). */
+export const BUILD_PHASE = 'phase-production-build';
+
+/**
+ * The shared context. The database opens (and migrates) on first use, never at import time, and never during
+ * `next build`: pre-rendering a page that touches the database before its first request-time call would otherwise open
+ * whatever `DATABASE_PATH` names, by default the real `data/origin.db`, and migrate it. Pages use `pageAppContext()`.
+ */
 export function getAppContext(): AppContext {
   if (!holder.ctx) {
+    if (process.env.NEXT_PHASE === BUILD_PHASE) {
+      throw new Error('The database is not opened during next build. A page must await pageAppContext() (src/server/page-context.ts).');
+    }
     const file = process.env.DATABASE_PATH ?? 'data/origin.db';
     // The database location is configuration, not an app source file: keep the bundler from tracing the project for it.
     mkdirSync(path.dirname(path.resolve(/* turbopackIgnore: true */ file)), { recursive: true });

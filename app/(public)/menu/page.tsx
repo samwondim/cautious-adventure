@@ -3,7 +3,7 @@ import Link from 'next/link';
 import { Phone } from 'lucide-react';
 import { cookies } from 'next/headers';
 import { formatBirr } from '@/lib/format';
-import { getAppContext } from '@/server/context';
+import { pageAppContext } from '@/server/page-context';
 import { businessProfile, formatPhone, listPublicMenu } from '@/server/domain/public-menu';
 import { TABLE_COOKIE, readTableCookie } from '@/server/domain/table-session';
 import { GuestRequests } from './GuestRequests';
@@ -13,7 +13,7 @@ export const metadata = { title: 'Menu', description: 'The Origin Restaurant men
 
 /** The public menu (replaces `index.html`). Open to anyone; a scanned table QR only adds the table label and the guest buttons. */
 export default async function MenuPage() {
-  const app = getAppContext();
+  const app = await pageAppContext();
   const table = readTableCookie(app.db, (await cookies()).get(TABLE_COOKIE)?.value, app.now());
   const menu = listPublicMenu(app.db);
   const profile = businessProfile(app.db);
