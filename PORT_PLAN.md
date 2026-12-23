@@ -277,7 +277,7 @@ The report pages are rebuilt from their headings, columns and summary cards (aud
 | A15 | Role enum includes `waitress` from the start | schema |
 | A16 | Batch recall in `kds_ready` | phase 4, plus a small change to `kds.js` |
 | A17 | 8-second timeout in `kds.js` `api()`, so a hung request cannot freeze the screen | phase 3 |
-| A18 | SSE instead of polling; capped `get_completed` | phase 7 |
+| A18 | SSE instead of polling; capped `get_completed` | done in phase 7 (sections 22.2 and 23) |
 | A19 | Times returned with offsets | all handlers |
 
 Phase 3 changes to legacy JS are kept small and listed. Everything larger waits for the React conversion.
@@ -313,9 +313,9 @@ Each phase ends with its acceptance check passing. Phases run in order; within a
 | 4 | Writes **(done 2026-12-21)** | All remaining endpoints in section 6 except `reset` and `backup_download` (phase 5) | Contract test for every endpoint and every legacy error code; the full cashier → kitchen → waitress receipt → complete flow. Result: 19 endpoints added (orders, receipts, menu, settings, kitchen, staff, login log, CSV, `menu_image`), all behind the `api/<name>.php` rewrite; the flow runs as an API test (`tests/contract/full-flow.test.ts`) and as a curl run on a built server against a copy of the real data, not in Playwright, because that needs a browser download nobody has approved. Details in section 16 |
 | 5 | Backups **(done 2026-12-21)** | `backup_download`, `reset` with snapshot, auto-log (fill the `onOrderClosed` hook, section 16), the `backups` table | A downloaded backup can be re-imported with `import-snapshot` and passes `verify-import`. Receipt and menu image storage moved into phase 4. Result: export reverses every importer conversion; on the full real snapshot, import, export, re-import passes all 15 checks, 87 days of totals are identical, and orders, items, kitchen log and receipts are row-for-row equal to the legacy file. `backup_download`, `reset`, the auto-log, `npm run backup:snapshot` and `npm run reset:set-pin` are done (section 17) |
 | 6 | Server-rendered pages **(done 2026-12-21, browser pass pending)** | Daily, kitchen and receipts reports, admin, backups page, public menu, QR gate and guest buttons, on the section 18.3 design system | Report numbers match the per-day fixtures for at least 10 sample days; CSV matches the daily report. Result: all 87 fixture days match to the cent (81 with split payments, 68 with cancellations), the CSV totals equal the report totals, and every page answers correctly as admin, cashier, waitress, kitchen and with no session on a built server. Details in section 19 |
-| 7 | Realtime (planned in section 22, after phase 8) | SSE stream for orders, KDS and requests, with polling kept as fallback | Two cashier tabs and one KDS see a change within 1 second; no polling while SSE is connected |
+| 7 | Realtime **(done 2026-12-23, real-device and proxy checks pending)**, run after phase 8 (section 22) | SSE stream of version numbers for orders, requests, menu, staff and settings, with polling kept as fallback | Two cashier tabs and one KDS see a change within 1 second; no polling while SSE is connected. Result: on a built server, two cashier streams and one kitchen stream heard each write after 236 to 252 ms, with and without `Accept-Encoding: gzip` (`scripts/live-check.ts`); in the browser pane two cashier tabs, the kitchen screen and a waitress sign-in made no request for 30 s while live, polled while the server was stopped and went live again after the restart. Details in section 23 |
 | 8 | React conversion **(done 2026-12-23, real-device checks pending)** | `/cashier`, `/kds` in React, on `/api/v1`, legacy pages removed | Every line of the parity checklist (section 20) is ported or changed on purpose (section 21), no Playwright. Result: the full flow (cashier manual order, kitchen ready, waitress receipt, cashier split payment with tip) ran against the dev copy through `/api/v1` with curl and through both screens in the browser pane; every role's page access, the `.html` redirects and the API guards were checked on a built server; 1,001 tests pass. Camera, sound and full screen were not tried on a real device. Details in section 21 |
-| 9 | Go-live | Deployment on the restaurant machine over HTTPS, fresh import, PINs set, `scan_key` rotated, new QR codes printed | Staff complete a full service day; first backup taken and verified. Schedule `npm run backup:snapshot` nightly (cron) and copy all of `storage/` (backups, receipt and menu photos, which snapshots do not contain) to a second disk; decide snapshot retention (about 43 MB each); set the master reset PIN with `npm run reset:set-pin` |
+| 9 | Go-live | Deployment on the restaurant machine over HTTPS, fresh import, PINs set, `scan_key` rotated, new QR codes printed | Staff complete a full service day; first backup taken and verified. Schedule `npm run backup:snapshot` nightly (cron) and copy all of `storage/` (backups, receipt and menu photos, which snapshots do not contain) to a second disk; decide snapshot retention (about 43 MB each); set the master reset PIN with `npm run reset:set-pin`. The HTTPS proxy must not buffer `/api/v1/live` and must let it stay open (idle timeout over 15 s, ideally 120 s or more): Caddy streams by default, nginx needs `proxy_buffering off` (or honours the `X-Accel-Buffering: no` the app sends) and a long `proxy_read_timeout`. Use HTTP/2, which removes the browser's 6-connection limit, and set `TRUST_PROXY=true` (section 22.3) |
 
 ### Phase 2 notes: bootstrap and auth settings
 
@@ -1245,3 +1245,60 @@ All three accepted by the owner on 2026-12-23.
 | D3 | Should there be a slow safety refresh (for example every 60 s) even while live? | **No.** Version numbers on every reconnect already cover missed events, and the phase's done-when says no polling while live. |
 
 No new packages: `EventSource` is built into browsers, and the server side is a Web `ReadableStream`.
+
+---
+
+## 23. Phase 7 notes
+
+Built 2026-12-23 in the order of 22.4. No package was added.
+
+### 23.1 What was built
+
+| What | Where |
+|---|---|
+| `change_counters` table, seed rows and 27 triggers (custom SQL migration) | `src/db/migrations/0001_change_counters.sql` |
+| Watcher (250 ms, only while subscribed), stream builder, limits (4 per session, 100 per process), `GET /api/v1/live` | `src/server/live/{watcher,hub,stream,response}.ts`, one line in `src/server/v1/routes.ts` |
+| The tab's connection, its provider and the topic names | `src/lib/live/{connection,provider,topics}.ts(x)` |
+| Live mode of the poller and `usePolled` (topics per read; polling is the fallback) | `src/lib/api/{poller,use-polled}.ts` |
+| Live / Reconnecting indicator | `src/components/screens/LiveIndicator.tsx` |
+| Check on a built server, run by hand | `scripts/live-check.ts` |
+
+Which read listens to what: orders: `orders`, `settings`; completed and recently served: `orders`; kitchen orders: `orders`, `menu`; menu: `menu`; waiters: `staff`; requests: `requests`.
+
+### 23.2 Where it differs from section 22, and why
+
+| Difference | Why |
+|---|---|
+| The `staff` update trigger ignores `last_active_at` and `last_login_at` | Every signed-in screen refreshes `last_active_at` every 30 s with its session. Counting it would wake every stream, and 22.2 says session writes bump nothing. A column added to `staff` later must be added to the trigger; a test fails if it is not |
+| The route is an entry of the `/api/v1` dispatcher, not `app/api/v1/live/route.ts` | Same guard, roles, kitchen allow-list (`live` added to it) and error mapping, with nothing written twice |
+| The heartbeat is the comment line and also a `ping` event | `EventSource` does not show comments to the page, so a comment cannot reveal a dead link |
+| The screen reconnects by itself (3 s, doubling to 30 s, plus up to 3 s of jitter) instead of relying on `retry` | `EventSource` gives up for good on an error status (401, 429, a proxy's 502) and adds no jitter. `retry: 3000` is still sent |
+| On shutdown the server closes its streams and answers new ones `503` with `Connection: close` | Found in the browser pass: `next start` did not exit while screens were connected, because they reconnected over connections they still held. It now exits about 5 s after `SIGTERM` |
+| The kitchen screen's permanent "Live" badge (K4) is gone; it shows "Reconnecting" only while the stream is down | 22.2: the TV stays clean |
+| The cashier's "System live" (C1) is now the indicator: Live, Connecting (before the first answer) or Reconnecting | It states something true now |
+
+### 23.3 Decisions beyond the plan
+
+- A screen counts as live from the first `versions` event, not from the open connection, so a buffering proxy leaves it polling. A stream silent for 40 s is dropped and reopened.
+- While live, a failed read is tried again at its old interval until one works, because no timer would otherwise repeat it.
+- A change or a save that arrives during a read starts one more read after it, since the running one may have read old data.
+- A change of the account's role closes the stream without `signed_out`; the reconnect gets the new role's topics.
+- A tab that is shown again still reads once at once, as before. It is not a periodic refresh (D3).
+- A tab refused with `429` polls and tries the stream again with the same backoff.
+
+### 23.4 Checks run
+
+- `rm -rf .next`, `npx tsc --noEmit`, `npx eslint .`, `npx next build` clean; `npx vitest run` twice: 1,048 tests in 65 files, no flaky test seen (1,001 tests in 59 files before phase 7).
+- Import of the real snapshot into a scratch database, 8 alternating runs without and with the triggers: median 2.31 s before and 2.24 s after, no measurable difference.
+- `scripts/live-check.ts` on a built server with the dev copy: every check passed. `401` without a session, no compression, the kitchen gets no `requests`, `429` on the fifth stream of a session, `signed_out` 252 ms after deactivating a throw-away account and 15.0 s after signing out elsewhere.
+- Browser pane, dev copy: see the phase 7 row of section 10. An order placed elsewhere appeared on the cashier, kitchen and waitress screens 260 to 320 ms after the request was sent; deactivating the waitress took her tab to the sign-in page within 4 s. Throw-away accounts were deleted afterwards. The dev copy keeps the orders the checks placed, all rejected.
+
+### 23.5 Not verified, and known consequences
+
+- **A device that vanishes stays signed in longer than it did with polling.** The server's heartbeat refreshes the session (D1), and it cannot tell that a phone lost Wi-Fi or went to sleep without closing the connection until the operating system gives up on it, which can take many minutes. A locked phone that keeps its connection open stays signed in. With polling, the idle clock started as soon as the requests stopped. Test on the real phones at go-live; if it matters, the fix is for the screen to confirm the heartbeat, which costs one small request per screen every few minutes.
+- No reverse proxy, HTTPS or HTTP/2 was in the way. Phones, the kitchen TV, sleep and Wi-Fi drops, and sounds from a hidden tab (D2) were not tried on real devices.
+- A full shift was not run. That the session outlives the idle limit is covered by a test with a fake clock (15 minutes against a 5 minute limit).
+- The "Recently served" drawer was not opened in the browser while live.
+- Restoring an older database copy also restores older version numbers. Screens refetch on a different number, so only an exact coincidence would leave one stale until the next change; reload the screens after a restore.
+- A later migration that rebuilds one of the counted tables drops its triggers. `tests/unit/change-counters.test.ts` fails if that happens.
+
