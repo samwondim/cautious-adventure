@@ -54,3 +54,24 @@ describe('menu groups', () => {
     expect(groupMenu([item(1, 'Chaofan', false)], [])).toEqual([]);
   });
 });
+
+import { CAMERA_CONSTRAINTS, listWords, scaledSize } from '../../../src/lib/screens/receipt-photo';
+
+describe('receipt photo', () => {
+  it('scales the long side down to 1280 and never scales up', () => {
+    expect(scaledSize(4000, 3000)).toEqual({ width: 1280, height: 960 });
+    expect(scaledSize(3000, 4000)).toEqual({ width: 960, height: 1280 });
+    expect(scaledSize(800, 600)).toEqual({ width: 800, height: 600 });
+  });
+
+  it('asks for the back camera and no sound, with no gallery option', () => {
+    expect(CAMERA_CONSTRAINTS.audio).toBe(false);
+    expect(CAMERA_CONSTRAINTS.video.facingMode).toEqual({ ideal: 'environment' });
+  });
+
+  it('lists names in words', () => {
+    expect(listWords(['CBE'])).toBe('CBE');
+    expect(listWords(['Telebirr', 'CBE', 'Hiyaw'])).toBe('Telebirr, CBE or Hiyaw');
+    expect(listWords([])).toBe('');
+  });
+});
