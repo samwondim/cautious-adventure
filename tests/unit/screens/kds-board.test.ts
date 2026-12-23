@@ -31,10 +31,13 @@ describe('textOn', () => {
 });
 
 describe('timers', () => {
-  it('fmtTimer is m:ss and never negative', () => {
+  it('fmtTimer is m:ss under an hour, h:mm:ss past it, and never negative', () => {
     expect(fmtTimer(0)).toBe('0:00');
     expect(fmtTimer(65.9)).toBe('1:05');
-    expect(fmtTimer(3725)).toBe('62:05');
+    expect(fmtTimer(3599)).toBe('59:59');
+    expect(fmtTimer(3600)).toBe('1:00:00');
+    expect(fmtTimer(3725)).toBe('1:02:05');
+    expect(fmtTimer(438_252)).toBe('121:44:12');
     expect(fmtTimer(-4)).toBe('0:00');
   });
 

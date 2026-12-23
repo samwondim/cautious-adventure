@@ -20,10 +20,12 @@ export function textOn(hex: string | null | undefined): '#111' | '#fff' {
   return 0.299 * r + 0.587 * g + 0.114 * b > 150 ? '#111' : '#fff';
 }
 
-/** `3:05`: minutes and seconds, never negative. */
+/** `3:05` (minutes and seconds), then `1:02:05` past an hour, never negative. */
 export function fmtTimer(seconds: number): string {
   const s = Math.max(0, Math.floor(seconds));
-  return `${Math.floor(s / 60)}:${String(s % 60).padStart(2, '0')}`;
+  const ss = String(s % 60).padStart(2, '0');
+  if (s < 3600) return `${Math.floor(s / 60)}:${ss}`;
+  return `${Math.floor(s / 3600)}:${String(Math.floor((s % 3600) / 60)).padStart(2, '0')}:${ss}`;
 }
 
 /** `just now`, `5 min ago`, `1 h 20 min ago`. */
