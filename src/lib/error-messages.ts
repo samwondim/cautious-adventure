@@ -1,6 +1,6 @@
 /**
- * Plain-language messages for the legacy error codes, for the pages and Server Actions of phase 6.
- * (The legacy cashier page keeps its own table in `public/cashier.js`.) Written to the staff member:
+ * Plain-language messages for the legacy error codes, for the pages and Server Actions of phases 6 and 8 (the
+ * cashier and kitchen screens use this table too). Written to the staff member:
  * short, specific, no "An error occurred" (PORT_PLAN.md 18.3.6). A test checks that every code the
  * server can send has an entry here.
  */
@@ -44,7 +44,58 @@ export const ERROR_MESSAGES: Record<string, string> = {
   order_not_editable: 'That order can no longer be changed.',
   order_not_found_or_completed: 'That order was already completed or removed.',
   db_connection_failed: 'Could not reach the database. Tell the admin and try again.',
+  // the cashier and kitchen screens: orders and payments
+  empty_cart: 'Add at least one item first.',
+  waitress_cannot_order: 'Placing orders is switched off for waitresses right now. Ask the cashier to enter the order.',
+  waiter_required: 'Choose the waitress who took this order.',
+  waiter_invalid: 'That waitress is not available. Pick another one.',
+  table_in_use: 'This table still has an open order. It can only be used again after that table pays and the payment is confirmed.',
+  table_required: 'Write the table number or name first.',
+  invalid_item: 'One of those items is no longer on the menu or is out of stock. Reload the page and try again.',
+  invalid_quantity: 'The quantity must be a whole number from 1 to 99, and lower than before when reducing.',
+  invalid_payment_method: 'Choose one or two of the payment methods shown.',
+  invalid_amount: 'The amounts and the tip must be numbers of 0 or more.',
+  payment_mismatch: 'The two payment amounts must add up to the total to collect.',
+  tip_waiter_required: "You entered a tip. Write the name of the waiter who received it.",
+  receipt_required: 'A photo of the receipt is required for CBE, Telebirr and Hiyaw payments.',
+  receipt_photo_missing: 'Take the photo of the receipt first, then send it to the cashier.',
+  receipt_not_needed: 'This order does not need a payment receipt. The cashier completes it.',
+  waitress_cannot_complete: 'Waitresses send the receipt photo to the cashier. The cashier completes the order.',
+  not_a_kitchen_item: 'That item does not go to the kitchen.',
+  list_too_long: 'That list is too long.',
+  // photos
+  upload_failed: 'The photo could not be uploaded. Try again.',
+  image_required: 'No photo was received. Try again.',
+  image_too_large: 'That photo is too large (the limit is 8 MB). Try again.',
+  bad_image_type: 'The photo must be a JPG, PNG, WEBP or GIF image.',
+  upload_dir_unwritable: 'The server cannot save photos right now. Tell the admin.',
+  missing_fields: 'Fill in the name, the category and a price (0 is allowed for a free item).',
+  // the connection
+  network_error: 'Could not reach the server. Check your connection and try again.',
+  bad_response: 'The server sent an answer this page cannot read. Tell the admin and try again.',
 };
+
+/** The shape of a refusal from `/api/v1`: the code plus the fields some codes carry. */
+export interface ErrorLike {
+  error?: string;
+  table_no?: unknown;
+  waiter_name?: unknown;
+  status?: unknown;
+}
+
+/**
+ * The sentence to show for a refusal. `table_in_use` names the table and the waitress, as the legacy page did; a
+ * server error that came as a non-JSON answer names the HTTP status.
+ */
+export function failureMessage(data: ErrorLike): string {
+  if (data.error === 'table_in_use') {
+    const table = typeof data.table_no === 'string' || typeof data.table_no === 'number' ? ` ${data.table_no}` : '';
+    const waitress = typeof data.waiter_name === 'string' && data.waiter_name ? ` (waitress: ${data.waiter_name})` : '';
+    return `Table${table} still has an open order${waitress}. Add the new items to that order with its Add item button, or finish its payment first.`;
+  }
+  if (data.error === 'bad_response' && typeof data.status === 'number') return `The server answered with status ${data.status}. Tell the admin and try again.`;
+  return errorMessage(data.error);
+}
 
 /** The message for an error code. An unknown code gets the generic server message, never the raw code. */
 export function errorMessage(code: string | undefined): string {

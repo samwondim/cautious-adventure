@@ -1,0 +1,89 @@
+import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
+import { createPoller } from '../../src/lib/api/poller';
+
+beforeEach(() => vi.useFakeTimers());
+afterEach(() => vi.useRealTimers());
+
+function setup(extra: { paused?: () => boolean; visible?: { current: boolean } } = {}) {
+  let n = 0;
+  const results: number[] = [];
+  const fetch = vi.fn(async () => ++n);
+  const poller = createPoller({ fetch, onResult: (r: number) => results.push(r), intervalMs: 3000, paused: extra.paused, isVisible: () => extra.visible?.current ?? true });
+  return { poller, fetch, results };
+}
+
+describe('createPoller', () => {
+  it('fetches at once, then on the interval, with the same period as the legacy page', async () => {
+    const { poller, fetch, results } = setup();
+    poller.start();
+    await vi.advanceTimersByTimeAsync(0);
+    expect(fetch).toHaveBeenCalledTimes(1);
+    await vi.advanceTimersByTimeAsync(2999);
+    expect(fetch).toHaveBeenCalledTimes(1);
+    await vi.advanceTimersByTimeAsync(1);
+    expect(fetch).toHaveBeenCalledTimes(2);
+    await vi.advanceTimersByTimeAsync(6000);
+    expect(results).toEqual([1, 2, 3, 4]);
+    poller.stop();
+  });
+
+  it('stops polling while the tab is hidden and fetches again at once when it is shown', async () => {
+    const visible = { current: true };
+    const { poller, fetch } = setup({ visible });
+    poller.start();
+    await vi.advanceTimersByTimeAsync(0);
+    visible.current = false;
+    poller.visibilityChanged();
+    await vi.advanceTimersByTimeAsync(30_000);
+    expect(fetch).toHaveBeenCalledTimes(1);
+    visible.current = true;
+    poller.visibilityChanged();
+    await vi.advanceTimersByTimeAsync(0);
+    expect(fetch).toHaveBeenCalledTimes(2);
+    await vi.advanceTimersByTimeAsync(3000);
+    expect(fetch).toHaveBeenCalledTimes(3);
+    poller.stop();
+  });
+
+  it('does not start while hidden, and a tick that lands while hidden is skipped', async () => {
+    const visible = { current: false };
+    const { poller, fetch } = setup({ visible });
+    poller.start();
+    await vi.advanceTimersByTimeAsync(10_000);
+    expect(fetch).not.toHaveBeenCalled();
+    visible.current = true;
+    poller.visibilityChanged();
+    await vi.advanceTimersByTimeAsync(0);
+    expect(fetch).toHaveBeenCalledTimes(1);
+    poller.stop();
+  });
+
+  it('skips ticks while paused (a save in flight) but a manual refresh still goes through', async () => {
+    let paused = true;
+    const { poller, fetch } = setup({ paused: () => paused });
+    poller.start();
+    await vi.advanceTimersByTimeAsync(0);
+    await vi.advanceTimersByTimeAsync(9000);
+    expect(fetch).toHaveBeenCalledTimes(1);
+    await poller.refresh();
+    expect(fetch).toHaveBeenCalledTimes(2);
+    paused = false;
+    await vi.advanceTimersByTimeAsync(3000);
+    expect(fetch).toHaveBeenCalledTimes(3);
+    poller.stop();
+  });
+
+  it('never runs two fetches at once, and drops the answer that arrives after stop', async () => {
+    let release: (() => void) | undefined;
+    const results: number[] = [];
+    const fetch = vi.fn(() => new Promise<number>((resolve) => (release = () => resolve(7))));
+    const poller = createPoller({ fetch, onResult: (r: number) => results.push(r), intervalMs: 1000 });
+    poller.start();
+    await vi.advanceTimersByTimeAsync(5000);
+    expect(fetch).toHaveBeenCalledTimes(1);
+    poller.stop();
+    release!();
+    await vi.advanceTimersByTimeAsync(0);
+    expect(results).toEqual([]);
+  });
+});
