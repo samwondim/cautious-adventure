@@ -313,7 +313,7 @@ Each phase ends with its acceptance check passing. Phases run in order; within a
 | 4 | Writes **(done 2026-12-21)** | All remaining endpoints in section 6 except `reset` and `backup_download` (phase 5) | Contract test for every endpoint and every legacy error code; the full cashier → kitchen → waitress receipt → complete flow. Result: 19 endpoints added (orders, receipts, menu, settings, kitchen, staff, login log, CSV, `menu_image`), all behind the `api/<name>.php` rewrite; the flow runs as an API test (`tests/contract/full-flow.test.ts`) and as a curl run on a built server against a copy of the real data, not in Playwright, because that needs a browser download nobody has approved. Details in section 16 |
 | 5 | Backups **(done 2026-12-21)** | `backup_download`, `reset` with snapshot, auto-log (fill the `onOrderClosed` hook, section 16), the `backups` table | A downloaded backup can be re-imported with `import-snapshot` and passes `verify-import`. Receipt and menu image storage moved into phase 4. Result: export reverses every importer conversion; on the full real snapshot, import, export, re-import passes all 15 checks, 87 days of totals are identical, and orders, items, kitchen log and receipts are row-for-row equal to the legacy file. `backup_download`, `reset`, the auto-log, `npm run backup:snapshot` and `npm run reset:set-pin` are done (section 17) |
 | 6 | Server-rendered pages **(done 2026-12-21, browser pass pending)** | Daily, kitchen and receipts reports, admin, backups page, public menu, QR gate and guest buttons, on the section 18.3 design system | Report numbers match the per-day fixtures for at least 10 sample days; CSV matches the daily report. Result: all 87 fixture days match to the cent (81 with split payments, 68 with cancellations), the CSV totals equal the report totals, and every page answers correctly as admin, cashier, waitress, kitchen and with no session on a built server. Details in section 19 |
-| 7 | Realtime | SSE stream for orders, KDS and requests, with polling kept as fallback | Two cashier tabs and one KDS see a change within 1 second; no polling while SSE is connected |
+| 7 | Realtime (planned in section 22, after phase 8) | SSE stream for orders, KDS and requests, with polling kept as fallback | Two cashier tabs and one KDS see a change within 1 second; no polling while SSE is connected |
 | 8 | React conversion **(done 2026-12-23, real-device checks pending)** | `/cashier`, `/kds` in React, on `/api/v1`, legacy pages removed | Every line of the parity checklist (section 20) is ported or changed on purpose (section 21), no Playwright. Result: the full flow (cashier manual order, kitchen ready, waitress receipt, cashier split payment with tip) ran against the dev copy through `/api/v1` with curl and through both screens in the browser pane; every role's page access, the `.html` redirects and the API guards were checked on a built server; 1,001 tests pass. Camera, sound and full screen were not tried on a real device. Details in section 21 |
 | 9 | Go-live | Deployment on the restaurant machine over HTTPS, fresh import, PINs set, `scan_key` rotated, new QR codes printed | Staff complete a full service day; first backup taken and verified. Schedule `npm run backup:snapshot` nightly (cron) and copy all of `storage/` (backups, receipt and menu photos, which snapshots do not contain) to a second disk; decide snapshot retention (about 43 MB each); set the master reset PIN with `npm run reset:set-pin` |
 
@@ -1137,3 +1137,111 @@ All of these are marked **CHANGE** in section 20 and exist for the reason given 
 - Built server on port 3100 against `data/dev/origin-dev.db` with throw-away accounts for each role (deactivated afterwards): `/cashier` and `/kds` as admin, cashier, waitress, kitchen and no session; `/` by role; the `.html` redirects; the API guards for each role, no session and a foreign origin.
 - The full flow through `/api/v1` with curl (cashier manual order for a waitress with a custom line, kitchen marks ready, waitress uploads a photo and sends it, cashier completes CBE plus Cash with a tip), with the order, receipt and kitchen log rows confirmed in the dev copy.
 - In the browser pane: manual order, split payment with a tip (row confirmed in the dev copy), menu manager, waitress on a phone width (order, send receipt dialog, camera dialog), kitchen board (ready, COMPLETED flash, recently served, bring back).
+
+### 21.7 Review and browser pass (2026-12-23)
+
+- Each of the ten phase 8 commits type-checks and passes the suite on its own; the `/api/v1` routes allow exactly the roles of the legacy endpoints they mirror.
+- In the browser on the dev copy, in the dark theme at 1024 px: `cashier.html` redirects to `/cashier` (and to `/login` without a session); guest request cleared; manual order for table 88 with a waitress and two items; the kitchen screen in a second tab showed only the kitchen item, marked it ready and flashed COMPLETED; the cashier screen showed "Kitchen finished"; completed in cash with a 30 Br tip. The row is right (items 590, tip 30, grand 620, Cash, completed by Abel, tip to Netsi, `tip_note` "30" as the legacy page wrote it). Choosing CBE opens the receipt camera as before (the pane has no camera).
+- Landing and access per role on the built server: admin to `/admin`; cashier and waitress to `/cashier`; kitchen to `/kds`, and every other page sends the kitchen account back to `/kds`; waitress gets "Not allowed" on `/kds`, reports and admin; cashier on admin.
+- Fixed: polling no longer pauses in a hidden tab (21.5); kitchen waits past an hour read `h:mm:ss`.
+
+---
+
+## 22. Phase 7 plan: live updates
+
+### 22.1 Where phase 7 sits
+
+Phase 7 runs **after** phase 8. Building live updates into `cashier.js` and `kds.js` would be thrown away when phase 8 deletes them. Phase 8 put every repeated read of the cashier and kitchen screens behind one client hook, `usePolled` over `createPoller` (`src/lib/api/`), polling at the legacy intervals, in hidden tabs too. Phase 7 replaces what drives that hook; the components do not change.
+
+Today's intervals, which stay as the fallback:
+
+| Screen | Read | Every |
+|---|---|---|
+| Cashier | orders | 4 s |
+| Cashier | completed today | 5 s |
+| Cashier | guest requests | 5 s |
+| Cashier | menu | 6 s |
+| Cashier | waiters | 30 s |
+| Kitchen | kitchen orders | 3 s |
+| Kitchen | recent panel (while open) | 5 s |
+
+With about eight devices open, that is roughly 2 requests a second all day, most of them returning what the screen already shows. Changes take up to 4 to 6 seconds to appear.
+
+### 22.2 Design
+
+**The server says what changed, not the data.** The stream sends only topic version numbers. On a new version, the client refetches through the same guarded reads it uses today. Waitress scoping, roles and money formatting stay in one place, and nothing in the stream can leak another person's orders.
+
+**Change counters kept by the database.** A new table `change_counters (topic TEXT PRIMARY KEY, version INTEGER NOT NULL)` is bumped by SQLite triggers (insert, update and delete) on the tables behind each topic:
+
+| Topic | Tables | Who listens |
+|---|---|---|
+| `orders` | `orders`, `order_items`, `payment_receipts`, `kds_log` | cashier (orders, completed, receipt queue), kitchen |
+| `requests` | `requests` | cashier |
+| `menu` | `menu_items`, `menu_categories` | cashier, kitchen (colours, enabled items) |
+| `staff` | `staff` | cashier (waiters); every stream (re-checks its own session) |
+| `settings` | `settings` | cashier (waitress manual orders, no-receipt names) |
+
+Why triggers, not an event emitted from each write function:
+- Every writer is caught: the app, `import-snapshot`, `reset`, a restore, a hand-run SQL fix, a second server process. Nothing has to remember to emit.
+- No noise: session touches, login log and lockout rows are in no topic, so they wake nobody. (SQLite's `PRAGMA data_version` was considered and rejected because it changes on every write, including the session touch every 30 s per signed-in person.)
+
+**One watcher per server process.** While at least one stream is open, a timer reads `change_counters` every 250 ms (a single-row-per-topic read on the existing connection, microseconds) and notifies the streams whose topics moved. With no streams open, the timer stops.
+
+**One stream per tab:** `GET /api/v1/live?topics=orders,requests,...`, a route handler on the Node runtime returning `text/event-stream`.
+- Requires a session. Topics are filtered by role: kitchen gets `orders`, `menu` and `staff`. No session gets `401` before the stream starts.
+- First event: `versions` with every subscribed topic's current number. The client refetches any topic whose number differs from the last it saw. This covers reconnects and missed events, so no periodic safety refresh is needed.
+- Then a `versions` event on every change, and a comment line every 15 s as a heartbeat (keeps proxies and sleeping Wi-Fi from closing the connection, and lets the client notice a dead link).
+- `retry: 3000` plus client-side jitter, so a server restart does not bring every device back in the same instant.
+- Headers: `Cache-Control: no-cache, no-transform`, `X-Accel-Buffering: no`, `Connection: keep-alive`. `no-transform` stops Next's built-in gzip from buffering the stream; this must be proven on a built server, not assumed.
+- Cleans up on `request.signal` abort: unsubscribes, clears its timers.
+
+**Sessions.**
+- **The stream keeps the sign-in alive, as polling does today.** Idle sign-out is 5 minutes (12 hours for kitchen), and today the 4-second polling is what keeps a cashier signed in all shift. Without this, live updates would sign the cashier out every 5 minutes. The heartbeat touches the session through the existing throttled `authenticateToken` (at most one write per 30 s). Closing the screen still starts the idle clock, exactly as now.
+- **Signing out reaches open screens within seconds.** Each heartbeat, and each `staff` change, re-checks the session. If it is gone (sign-out elsewhere, deactivated, deleted, expired), the stream sends `signed_out` and closes, and the page shows its sign-in screen. This keeps the promise on the admin page that deactivating someone logs them out within seconds.
+
+**Limits.** At most 4 open streams per session and 100 per process; extras get `429`, and that tab falls back to polling. This keeps a runaway tab loop from exhausting the server. Browsers allow only 6 HTTP/1.1 connections per site, so one stream per tab, never one per topic.
+
+**Client** (`src/lib/live/`):
+- One `EventSource` per tab, held in a provider; the phase 8 hook asks it for its topic.
+- While the stream is connected: no polling at all.
+- While it is connecting or down: each read polls at its legacy interval, so the screens never go stale and the failure mode is exactly today's behaviour.
+- Keeps the stream open when the tab is hidden, so a backgrounded cashier tab still refetches and plays the new-order and guest-request sounds. Today those wait for the browser's throttled timers, up to a minute. If the device sleeps, the stream drops and the `versions` event on reconnect catches up.
+- After the tab's own successful write it refetches at once, as now, rather than waiting for the echo.
+- A small "Live" / "Reconnecting" indicator in the screen header, in the 18.3 status style. The kitchen screen shows it only when not live, so the TV stays clean.
+
+**A18, "capped `get_completed`".** It already returns only today's completed orders (Addis day). With live updates it is fetched only when `orders` changes, not every 5 s, which was the actual cost. No extra cap is needed; record A18 as done.
+
+### 22.3 Deployment notes (phase 9)
+
+- One `next start` process is expected. Several processes would still be correct, because each watcher reads the shared database, but each would hold its own streams.
+- The HTTPS reverse proxy must not buffer `/api/v1/live` and must allow long-lived responses (idle timeout above 15 s, ideally 120 s or more). Caddy streams by default; nginx needs `proxy_buffering off` or the `X-Accel-Buffering` header (sent), and `proxy_read_timeout`.
+- HTTP/2 through the proxy removes the 6-connection limit.
+
+### 22.4 Work order (each commit builds and passes on its own)
+
+1. Migration: `change_counters`, its seed rows and the triggers, written as a custom SQL migration. Test that each listed table bumps its topic on insert, update and delete, and that session, login and lockout writes bump nothing. Time `import-snapshot` on the real snapshot before and after; the per-row trigger cost must not slow the import noticeably.
+2. `src/server/live/`: the watcher (version read, diff, subscribe and unsubscribe, timer only while subscribed) and the stream builder (event formatting, heartbeat, session re-check, limits). Unit tests use fake timers.
+3. `app/api/v1/live/route.ts`: auth, role-filtered topics, headers, abort cleanup. Contract tests: `401`, first `versions` event, an event after a domain write, `signed_out` after deactivation, kitchen cannot subscribe to `requests`, `429` past the limits.
+4. Client provider and the change to `usePolled` (the poller becomes the fallback); the Live indicator.
+5. A latency check on a built server (`scripts/live-check.ts`, run by hand, not in the suite). It opens two cashier streams and one kitchen stream with real cookies, makes a write through the API, and asserts every stream gets the event within 1 s. It runs once with `Accept-Encoding: gzip` to prove compression does not buffer the stream.
+6. Browser pass: two cashier tabs and the kitchen screen side by side. The network panel shows no polling while live. Stopping the server switches the screens to polling with the indicator showing; restarting brings them back to live. Deactivating a waitress signs her phone out within seconds.
+7. `PORT_PLAN.md`: phase 7 notes, A18 marked done, phase 7 marked done in section 10, and the proxy settings added to the phase 9 row.
+
+### 22.5 Done when
+
+- Two cashier tabs and one kitchen screen show a change within 1 second (measured by the check in step 5 and seen in the browser).
+- No polling requests while the stream is connected; polling resumes within one interval when it drops.
+- A signed-in cashier with the screen open stays signed in through a full shift; signing out or deactivating someone closes their open screens within 15 s.
+- The full suite, type check, lint and build are clean.
+
+### 22.6 Decisions
+
+All three accepted by the owner on 2026-12-23.
+
+| # | Question | Decision |
+|---|---|---|
+| D1 | Should an open screen keep the person signed in, as polling does today? | **Yes.** Otherwise cashiers are signed out every 5 minutes. |
+| D2 | Should a hidden or backgrounded tab stay live and play alerts? | **Yes.** Today such a tab can lag by up to a minute. |
+| D3 | Should there be a slow safety refresh (for example every 60 s) even while live? | **No.** Version numbers on every reconnect already cover missed events, and the phase's done-when says no polling while live. |
+
+No new packages: `EventSource` is built into browsers, and the server side is a Web `ReadableStream`.
