@@ -314,7 +314,7 @@ Each phase ends with its acceptance check passing. Phases run in order; within a
 | 5 | Backups **(done 2026-12-21)** | `backup_download`, `reset` with snapshot, auto-log (fill the `onOrderClosed` hook, section 16), the `backups` table | A downloaded backup can be re-imported with `import-snapshot` and passes `verify-import`. Receipt and menu image storage moved into phase 4. Result: export reverses every importer conversion; on the full real snapshot, import, export, re-import passes all 15 checks, 87 days of totals are identical, and orders, items, kitchen log and receipts are row-for-row equal to the legacy file. `backup_download`, `reset`, the auto-log, `npm run backup:snapshot` and `npm run reset:set-pin` are done (section 17) |
 | 6 | Server-rendered pages **(done 2026-12-21, browser pass pending)** | Daily, kitchen and receipts reports, admin, backups page, public menu, QR gate and guest buttons, on the section 18.3 design system | Report numbers match the per-day fixtures for at least 10 sample days; CSV matches the daily report. Result: all 87 fixture days match to the cent (81 with split payments, 68 with cancellations), the CSV totals equal the report totals, and every page answers correctly as admin, cashier, waitress, kitchen and with no session on a built server. Details in section 19 |
 | 7 | Realtime | SSE stream for orders, KDS and requests, with polling kept as fallback | Two cashier tabs and one KDS see a change within 1 second; no polling while SSE is connected |
-| 8 | React conversion | `/cashier`, `/kds` in React, on `/api/v1`, legacy pages removed | Same Playwright flows pass against the React pages |
+| 8 | React conversion **(done 2026-12-23, real-device checks pending)** | `/cashier`, `/kds` in React, on `/api/v1`, legacy pages removed | Every line of the parity checklist (section 20) is ported or changed on purpose (section 21), no Playwright. Result: the full flow (cashier manual order, kitchen ready, waitress receipt, cashier split payment with tip) ran against the dev copy through `/api/v1` with curl and through both screens in the browser pane; every role's page access, the `.html` redirects and the API guards were checked on a built server; 1,001 tests pass. Camera, sound and full screen were not tried on a real device. Details in section 21 |
 | 9 | Go-live | Deployment on the restaurant machine over HTTPS, fresh import, PINs set, `scan_key` rotated, new QR codes printed | Staff complete a full service day; first backup taken and verified. Schedule `npm run backup:snapshot` nightly (cron) and copy all of `storage/` (backups, receipt and menu photos, which snapshots do not contain) to a second disk; decide snapshot retention (about 43 MB each); set the master reset PIN with `npm run reset:set-pin` |
 
 ### Phase 2 notes: bootstrap and auth settings
@@ -1044,7 +1044,7 @@ The kitchen role may open only `/kds` (and `/login`, logout, and the public page
 
 | Method and path | Roles | Domain call |
 |---|---|---|
-| `GET config` | A C W K-no | `paymentMethods`, `customItems`, `rejectWindowSeconds`, menu categories |
+| `GET config` | A C W | `paymentMethods`, `customItems`, `rejectWindowSeconds` (the menu categories ride on `GET menu`) |
 | `GET orders`, `GET completed`, `GET menu`, `GET requests`, `GET waiters` | as legacy | `listPendingOrders`, `listCompletedToday`, `listMenu`, `listOpenRequests`, `listWaiters` |
 | `GET kds/orders`, `GET kds/recent` | A C K | `listKitchenOrders`, `listRecentlyReady` |
 | `POST orders` (manual), `POST orders/:id/items`, `POST orders/:id/reject`, `POST orders/:id/complete`, `POST orders/:id/receipt-submit`, `POST orders/:id/receipts` (multipart) | as legacy | `placeManualOrder`, `addItemsToOrder`, `rejectOrder`, `completeOrder`, `submitReceipts`, `uploadReceipt` |
@@ -1065,3 +1065,76 @@ No jsdom or testing library is installed, so interactive logic lives in pure mod
 ### 20.7 Work order
 
 1. This section. 2. Data layer (v1, client, hook, messages). 3. `/kds`, then `/cashier`. 4. Routing (redirects of the `.html` URLs, post-login landing, sidebar, kitchen allow-list). 5. Remove the legacy pages and what only they used; replace the tests that read them; keep `/api/legacy/*` and its tests (removal is a phase 9 cleanup). 6. Section 21.
+
+---
+
+## 21. Phase 8 notes
+
+Built 2026-12-23 in the order of 20.7. Everything in the checklist of section 20 is ported except where this section says it was changed on purpose. No package was added; `public/cashier.html`, `cashier.js`, `kds.html`, `kds.js` and `public/vendor/` are gone.
+
+### 21.1 What was built
+
+| What | Where |
+|---|---|
+| `/kds` page, ticket, recent drawer, full screen | `app/kds/page.tsx`, `src/components/screens/kds/*` |
+| `/cashier` page, order cards, request pills, manual order and add-item dialogs (shared menu browser and cart), payment dialog, receipt camera, Super Admin PIN, no-receipt names, master reset, menu manager | `app/cashier/page.tsx`, `src/components/screens/cashier/*` |
+| Shared screen pieces (dialog that scrolls and keeps its state when the page behind it is tapped, sound button, session guard, clock) | `src/components/screens/*.ts(x)` |
+| Typed `/api/v1`: one catch-all route, a route table with roles and zod bodies, cents DTOs | `app/api/v1/[...path]/route.ts`, `src/server/v1/{router,routes,read-models}.ts`, `src/lib/api/types.ts` |
+| One fetch wrapper (8 s timeout, `network_error`, `bad_response`, session lost reported once) and one polling hook (`usePolled`) over a React-free poller | `src/lib/api/{client,poller,use-polled}.ts` |
+| Pure modules with tests: cart, menu groups, payment and split maths, waiter name chips, reject window, kitchen state, alerts and the receipt popup queue, report range, kitchen board (timers, `textOn`, tickets, flashes), full screen state machine, receipt photo constants, the chime | `src/lib/screens/*.ts` |
+| Messages for every server code, including the cashier ones | `src/lib/error-messages.ts` (`failureMessage` adds the `table_in_use` sentence that names the table and the waitress) |
+
+### 21.2 Routing
+
+- `/cashier.html` and `/kds.html` answer 308 to `/cashier` and `/kds` (`next.config.ts` `redirects`, which Next applies before static files).
+- `roleHome`: admin `/admin`, kitchen `/kds`, cashier and waitress `/cashier`. `/login?next=` follows `/cashier` and `/kds`. The sidebar footer links open the new pages with normal client links.
+- `getPageStaff` sends the kitchen account to `/kds` from every page that does not list the `kitchen` role. `/kds` lists it. A waitress opening `/kds` gets the "Not allowed" page; so does anyone on a page their role may not open. No session redirects to `/login?next=`.
+- The two pages are `app/cashier` and `app/kds`, not under `(staff)`: the staff layout draws the sidebar, and these are full-screen working screens (phones, a TV). The sidebar and the screens link to each other.
+
+### 21.3 Deliberate changes from the legacy pages
+
+All of these are marked **CHANGE** in section 20 and exist for the reason given there. In one place:
+
+| Change | Why |
+|---|---|
+| No sign-in form on the screens: no session sends the person to `/login?next=` | One sign-in page with one lockout (G1). The screens needed `whoami` only for the old resume path |
+| Lost session: an error toast with "Your session expired. Sign in again.", then the sign-in page | Same message as the legacy alert, without a blocking dialog |
+| `alert`, `confirm`, `prompt` replaced by dialogs and toasts; the master reset PIN and the warning are one dialog | Design system (18.3.5); the PIN and an explicit "Wipe all orders" press still guard it |
+| Chime synthesised with the Web Audio API | No hotlink to a third party; still unlocked by the activate button |
+| Polling pauses while the tab is hidden and refetches when shown | Brief; one hook, so phase 7 swaps it for SSE. See 21.5 |
+| A tap outside a dialog does not close it (as before); the payment dialog follows the live order while it is open, and tells the person if the order is gone | The legacy popup kept a snapshot |
+| Payment methods, bank methods, custom lines, category order, the drink rule and the reject window come from the settings through `/api/v1` | Section 9 moved them out of the page |
+| Unknown error codes show a general sentence, never the raw code | 18.3.6 |
+| Kitchen "sent" time is Addis time; the report date fields start on the Addis day | 18.3.6 |
+| Kitchen drawer is titled "Recently served" (it holds up to 30 orders from 2 hours) | The legacy title said "Last 10" |
+| A waitress's "kitchen finished" banner does not say "press Complete" | She cannot |
+| Split fields keep what is typed while typing (a decimal point survives) | The legacy number input rewrote the field on every key |
+| The cart and submit button stay at the bottom of the order dialogs on a phone | The legacy page put them below the whole menu |
+| Added: "Connection lost" banner on the kitchen screen after a failed poll; "Loading" states before the first answer | A stale kitchen board that looks live is worse than a notice |
+| Camera: the live `getUserMedia` camera of the legacy page was kept (no file picker, no gallery); the brief assumed `<input capture>` | The legacy page never used one, and the photo must be taken now |
+
+### 21.4 Decisions beyond the brief
+
+- **`/api/v1` is one dispatcher.** A route is `route({method, path, endpoint, roles, body, run})`. `endpoint` is the legacy name, so the kitchen allow-list (`KITCHEN_ENDPOINTS`) and the role lists are the very ones of the legacy endpoint. Ids in a path are positive integers (anything else is 404). A state change is refused unless the `Origin` matches (`bad_origin`). Domain refusals keep their legacy codes and extra fields. Bodies are zod objects, so a malformed body is `invalid_request`.
+- **Cents.** Requests carry `amounts_cents` and `tip_cents`; the server turns them into the Birr numbers `completeOrder` takes (the conversion is exact). A cart line carries a menu item id or a custom name and a quantity, never a price. Responses carry `price_cents` and `total_cents`.
+- **`PaymentMethod` has an `icon`** read from the `payment_methods` setting, so the pictures are not tied to names.
+- **`/api/legacy/*` and its contract tests stay.** Removing them (and the `api/<name>.php` rewrite) is a phase 9 cleanup, together with the `@fortawesome/fontawesome-free` dev dependency that only `scripts/vendor-assets.ts` used (the script and `public/vendor/` are deleted here; the package is left in `package.json` because removing it means touching the lockfile) and the two unused `public/assets/payment/*.svg` pictures.
+- **Tests without jsdom.** Interactive logic is in pure modules; markup is rendered with `renderToStaticMarkup` (cards, tickets, menu browser, pills, both pages for every role). Radix dialogs render in a portal after mount, so their contents are covered through the pure modules and the browser pass, not through markup tests.
+- **A source-scan test** checks that the two screens use no `alert`, `confirm` or `prompt`, no `innerHTML`, no URL with a host (no hotlinks) and no emoji or exclamation marks.
+- **Dark first.** The root layout renders dark unless the `origin_theme` cookie says otherwise; both screens carry the shell's theme switch in the top bar.
+
+### 21.5 Not verified, and known consequences
+
+- **Camera, sound, full screen and keyboard lock on a real tablet or phone.** The browser pane blocks the camera (the dialog showed its error text, which is the legacy text), has no speakers to judge a chime, and was not used for full screen. Unit tests cover the photo scaling, the chime schedule and the full screen state machine only. Test the camera over HTTPS at go-live (phase 9).
+- **Hidden tab and the session.** With polling paused while the tab is hidden, a cashier screen left in the background for longer than `session_limit_seconds` (300 s) stops refreshing the session, and the next poll sends the person to the sign-in page. The legacy page kept polling in the background and never expired. Alerts for orders that arrive while the tab is hidden play when the tab is shown again. If this hurts in service, the fix belongs to phase 7 (an SSE connection counts as activity) or a slow keep-alive while hidden.
+- **Receipt popup queue, reject and remove confirmations and the PIN dialog** were checked through the pure modules and the API tests, and not clicked through in the browser pane (the waitress receipt flow was driven through the API with curl). The master reset dialog was not run (it would wipe the dev copy).
+- **Dark theme** was not looked at in the pane (it had a light theme cookie); both themes use only tokens from `theme.css`, which the contrast test covers.
+- **Two screens at once.** No second-tab check of a receipt arriving at an open cashier screen.
+- **Keyboard-only use** of every dialog was not walked through; dialogs are Radix (focus trap, Escape, focus return).
+
+### 21.6 Checks run
+
+- `rm -rf .next`, `npx tsc --noEmit`, `npx eslint .`, `npx next build` clean; `npx vitest run` twice: 1,001 tests in 59 files, no flaky test seen (46 files and 875 tests before phase 8).
+- Built server on port 3100 against `data/dev/origin-dev.db` with throw-away accounts for each role (deactivated afterwards): `/cashier` and `/kds` as admin, cashier, waitress, kitchen and no session; `/` by role; the `.html` redirects; the API guards for each role, no session and a foreign origin.
+- The full flow through `/api/v1` with curl (cashier manual order for a waitress with a custom line, kitchen marks ready, waitress uploads a photo and sends it, cashier completes CBE plus Cash with a tip), with the order, receipt and kitchen log rows confirmed in the dev copy.
+- In the browser pane: manual order, split payment with a tip (row confirmed in the dev copy), menu manager, waitress on a phone width (order, send receipt dialog, camera dialog), kitchen board (ready, COMPLETED flash, recently served, bring back).
