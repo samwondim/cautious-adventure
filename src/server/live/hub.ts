@@ -18,15 +18,19 @@ export interface Hub {
   /** A place for one more stream of this session, or null past a limit. `close` ends the stream on shutdown. */
   open(sessionId: string, close: () => void): Slot | null;
   readonly size: number;
-  closeAll(): void;
+  /** Set for good by `shutdown`: no stream is opened any more. */
+  readonly stopping: boolean;
+  /** Close every stream and refuse new ones. */
+  shutdown(): void;
 }
 
-function createHub(app: AppContext): Hub {
+function createHub(app: AppContext, stopped: boolean): Hub {
+  let stopping = stopped;
   const streams = new Set<{ sessionId: string; close: () => void }>();
   return {
     watcher: createWatcher(versionReader(app.db)),
     open(sessionId, close) {
-      if (streams.size >= MAX_STREAMS) return null;
+      if (stopping || streams.size >= MAX_STREAMS) return null;
       let mine = 0;
       for (const s of streams) if (s.sessionId === sessionId) mine++;
       if (mine >= MAX_STREAMS_PER_SESSION) return null;
@@ -37,7 +41,11 @@ function createHub(app: AppContext): Hub {
     get size() {
       return streams.size;
     },
-    closeAll() {
+    get stopping() {
+      return stopping;
+    },
+    shutdown() {
+      stopping = true;
       for (const s of [...streams]) s.close();
     },
   };
@@ -46,24 +54,32 @@ function createHub(app: AppContext): Hub {
 interface Registry {
   hubs: WeakMap<AppContext, Hub>;
   open: Set<Hub>;
-  shutdownHooked: boolean;
+  stopping: boolean;
 }
 
 const holder = globalThis as typeof globalThis & { __originLive?: Registry };
-const registry: Registry = (holder.__originLive ??= { hubs: new WeakMap(), open: new Set(), shutdownHooked: false });
+const registry: Registry = holder.__originLive ?? createRegistry();
+
+/** Once per process, however many bundles load this module. */
+function createRegistry(): Registry {
+  const created: Registry = { hubs: new WeakMap(), open: new Set(), stopping: false };
+  holder.__originLive = created;
+  hookShutdown(created);
+  return created;
+}
 
 /**
  * `next start` waits for open responses before it exits, and a live stream never ends by itself: close them when the
- * process is told to stop. Only when something else already handles the signal, because a listener of our own would
+ * process is told to stop, and open no more. A screen that reconnects over a connection it still holds would otherwise
+ * keep the old process alive. Only when something else already handles the signal, because a listener of our own would
  * otherwise stop Node from exiting at all.
  */
-function hookShutdown(): void {
-  if (registry.shutdownHooked) return;
-  registry.shutdownHooked = true;
+function hookShutdown(registry: Registry): void {
   for (const signal of ['SIGINT', 'SIGTERM'] as const) {
     if (process.listenerCount(signal) > 0) {
       process.once(signal, () => {
-        for (const hub of registry.open) hub.closeAll();
+        registry.stopping = true;
+        for (const hub of registry.open) hub.shutdown();
       });
     }
   }
@@ -72,10 +88,9 @@ function hookShutdown(): void {
 export function getHub(app: AppContext): Hub {
   let hub = registry.hubs.get(app);
   if (!hub) {
-    hub = createHub(app);
+    hub = createHub(app, registry.stopping);
     registry.hubs.set(app, hub);
     registry.open.add(hub);
-    hookShutdown();
   }
   return hub;
 }

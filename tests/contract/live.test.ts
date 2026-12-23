@@ -125,6 +125,14 @@ describe('GET /api/v1/live', () => {
     await connect(cashier);
   });
 
+  it('answers 503 and closes the connection once the server is stopping', async () => {
+    getHub(app).shutdown();
+    const res = await v1('GET', 'live', cashier);
+    expect(res.status).toBe(503);
+    expect(res.body.error).toBe('server_stopping');
+    expect(res.headers.get('connection')).toBe('close');
+  });
+
   it('is read only', async () => {
     expect((await v1('POST', 'live', cashier)).status).toBe(405);
   });

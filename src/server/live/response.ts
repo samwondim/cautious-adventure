@@ -2,6 +2,7 @@
 import { jsonError } from '../auth/http';
 import { hashToken, readSessionToken, type SessionStaff } from '../auth/sessions';
 import type { AppContext } from '../context';
+import { getHub } from './hub';
 import { allowedTopics, openLiveStream } from './stream';
 
 export const LIVE_HEADERS: Readonly<Record<string, string>> = {
@@ -15,6 +16,8 @@ export const LIVE_HEADERS: Readonly<Record<string, string>> = {
 export function liveResponse(app: AppContext, req: Request, staff: SessionStaff, requested: string | null): Response {
   const token = readSessionToken(req);
   if (!token) return jsonError('not_authenticated');
+  // `Connection: close`: the screen must not keep talking to a process that is on its way out.
+  if (getHub(app).stopping) return jsonError('server_stopping', {}, { headers: { Connection: 'close' } });
   const stream = openLiveStream({
     app,
     token,

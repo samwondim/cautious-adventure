@@ -163,13 +163,16 @@ describe('openLiveStream', () => {
     expect(connect(signIn('One more'))).toBeNull();
   });
 
-  it('closes every stream on shutdown without saying signed_out', async () => {
-    const reader = connect(signIn('Elias'))!;
+  it('closes every stream on shutdown without saying signed_out, and opens no more', async () => {
+    const who = signIn('Elias');
+    const reader = connect(who)!;
     await pass(0);
     reader.take();
-    getHub(app).closeAll();
+    getHub(app).shutdown();
     await pass(0);
     expect(reader.closed).toBe(true);
     expect(reader.take()).toEqual([]);
+    expect(connect(who)).toBeNull();
+    expect(vi.getTimerCount()).toBe(0);
   });
 });

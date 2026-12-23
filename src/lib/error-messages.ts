@@ -9,6 +9,7 @@ export const ERROR_MESSAGES: Record<string, string> = {
   invalid_login: 'That name and PIN do not match an active account.',
   username_and_pin_required: 'Enter your name and PIN.',
   too_many_attempts: 'Too many wrong attempts. Wait a few minutes and try again.',
+  server_stopping: 'The server is restarting. Try again in a moment.',
   too_many_streams: 'This device has too many screens open. Close some tabs.',
   not_authenticated: 'Your session expired. Sign in again.',
   not_allowed: 'You are not allowed to do that.',
