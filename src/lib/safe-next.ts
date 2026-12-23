@@ -1,14 +1,14 @@
 import type { StaffRole } from '../db/schema';
 
-/** Where each role lands after signing in, and from `/`. The cashier and kitchen screens are still the legacy pages. */
+/** Where each role lands after signing in, and from `/`: the admin hub, the kitchen screen, or the cashier screen. */
 export function roleHome(role: StaffRole): string {
   switch (role) {
     case 'admin':
       return '/admin';
     case 'kitchen':
-      return '/kds.html';
+      return '/kds';
     default:
-      return '/cashier.html';
+      return '/cashier';
   }
 }
 

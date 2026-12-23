@@ -7,8 +7,6 @@ export interface NavItem {
   href: string;
   icon: NavIcon;
   roles: readonly StaffRole[];
-  /** A page of the legacy app: opened with a normal link, not Next's client navigation. */
-  legacy?: boolean;
 }
 
 export interface NavGroup {
@@ -40,8 +38,8 @@ export const NAV_GROUPS: NavGroup[] = [
 ];
 
 export const NAV_FOOTER: NavItem[] = [
-  { label: 'Open cashier', href: '/cashier.html', icon: 'cashier', roles: ADMIN_CASHIER, legacy: true },
-  { label: 'Open kitchen screen', href: '/kds.html', icon: 'kds', roles: ADMIN, legacy: true },
+  { label: 'Open cashier', href: '/cashier', icon: 'cashier', roles: ADMIN_CASHIER },
+  { label: 'Open kitchen screen', href: '/kds', icon: 'kds', roles: ADMIN },
 ];
 
 export function navFor(role: StaffRole): { groups: NavGroup[]; footer: NavItem[] } {

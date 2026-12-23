@@ -33,11 +33,7 @@ function NavLink({ item, active, labels }: { item: NavItem; active: boolean; lab
       <span className={cn(labels === 'wide' && 'hidden min-[1280px]:inline')}>{item.label}</span>
     </>
   );
-  const link = item.legacy ? (
-    <a href={item.href} className={className} aria-label={item.label}>
-      {inner}
-    </a>
-  ) : (
+  const link = (
     <Link href={item.href} className={className} aria-label={item.label} aria-current={active ? 'page' : undefined}>
       {inner}
     </Link>

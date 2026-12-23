@@ -9,6 +9,14 @@ const nextConfig: NextConfig = {
       '*.css': { loaders: ['@tailwindcss/turbopack'] },
     },
   },
+  async redirects() {
+    // The legacy cashier and kitchen pages moved to React routes (PORT_PLAN.md section 20). Old bookmarks and the
+    // links on printed material keep working through a permanent redirect.
+    return [
+      { source: '/cashier.html', destination: '/cashier', permanent: true },
+      { source: '/kds.html', destination: '/kds', permanent: true },
+    ];
+  },
   async rewrites() {
     return [
       // The legacy pages call `api/<name>.php`; serve those from the new handlers.

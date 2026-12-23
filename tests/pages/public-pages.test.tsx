@@ -165,7 +165,7 @@ describe('/admin/qr', () => {
     }
     resetRequest();
     await signInAs(app, 'Cook', 'kitchen');
-    expect(await redirectOf(() => QrPage())).toBe('/kds.html');
+    expect(await redirectOf(() => QrPage())).toBe('/kds');
   });
 
   it('with no key asks to create one and shows no codes', async () => {

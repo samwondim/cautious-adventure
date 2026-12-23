@@ -35,7 +35,7 @@ describe('/reports/kitchen access', () => {
     }
     resetRequest();
     await signInAs(app, 'Cook', 'kitchen');
-    expect(await redirectOf(() => render())).toBe('/kds.html');
+    expect(await redirectOf(() => render())).toBe('/kds');
     resetRequest();
     await signInAs(app, 'Boss', 'admin');
     expect(text(await render())).toContain('Kitchen report');

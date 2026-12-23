@@ -28,7 +28,7 @@ describe('/cashier access', () => {
 
   it('sends the kitchen account to its own screen', async () => {
     await signInAs(app, 'Cook', 'kitchen');
-    expect(await redirectOf(() => CashierPage())).toBe('/kds.html');
+    expect(await redirectOf(() => CashierPage())).toBe('/kds');
   });
 
   it('shows the toolbar the legacy page showed to each role', async () => {

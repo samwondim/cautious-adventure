@@ -42,7 +42,7 @@ describe('/reports/daily access', () => {
     expect(text(await render())).toContain('Not allowed');
     resetRequest();
     await signInAs(app, 'Cook', 'kitchen');
-    expect(await redirectOf(() => render())).toBe('/kds.html');
+    expect(await redirectOf(() => render())).toBe('/kds');
   });
 });
 

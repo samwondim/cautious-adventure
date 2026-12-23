@@ -36,7 +36,7 @@ describe('/admin/staff access', () => {
     }
     resetRequest();
     await signInAs(app, 'Cook', 'kitchen');
-    expect(await redirectOf(() => render())).toBe('/kds.html');
+    expect(await redirectOf(() => render())).toBe('/kds');
   });
 
   it('treats an expired session as signed out', async () => {

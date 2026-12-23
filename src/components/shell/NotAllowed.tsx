@@ -12,15 +12,9 @@ export function NotAllowed({ role }: { role: StaffRole }) {
       <ShieldAlert aria-hidden className="size-8 text-warn" />
       <h1 className="font-display text-[22px] font-semibold tracking-[0.02em] uppercase">Not allowed</h1>
       <p className="text-sm text-muted">Your account can&apos;t open this page. Ask the Super Admin if you need access.</p>
-      {home.endsWith('.html') ? (
-        <a href={home} className="text-sm text-accent underline underline-offset-2">
-          Go to your screen
-        </a>
-      ) : (
-        <Link href={home} className="text-sm text-accent underline underline-offset-2">
-          Go to your page
-        </Link>
-      )}
+      <Link href={home} className="text-sm text-accent underline underline-offset-2">
+        Go to your page
+      </Link>
     </Card>
   );
 }

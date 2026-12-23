@@ -35,9 +35,9 @@ describe('/ is role-aware', () => {
 
   it.each([
     ['admin', '/admin'],
-    ['cashier', '/cashier.html'],
-    ['waitress', '/cashier.html'],
-    ['kitchen', '/kds.html'],
+    ['cashier', '/cashier'],
+    ['waitress', '/cashier'],
+    ['kitchen', '/kds'],
   ] as const)('sends %s to %s', async (role, target) => {
     await signInAs(app, `User ${role}`, role);
     expect(await redirectOf(() => Home())).toBe(target);
@@ -63,7 +63,7 @@ describe('getPageStaff', () => {
 
   it('sends the kitchen account to its own screen from a page that does not list it, and lets it into one that does', async () => {
     await signInAs(app, 'Kitchen', 'kitchen');
-    expect(await redirectOf(() => getPageStaff(['admin', 'cashier'], '/x'))).toBe('/kds.html');
+    expect(await redirectOf(() => getPageStaff(['admin', 'cashier'], '/x'))).toBe('/kds');
     expect((await getPageStaff(['admin', 'kitchen'], '/kds')).ok).toBe(true);
   });
 
@@ -116,7 +116,7 @@ describe('loginAction', () => {
   it('signs in, sets an HttpOnly Strict cookie and goes to the role home', async () => {
     app.addStaff({ name: 'Abel', pin: '1234', role: 'cashier' });
     const target = await redirectOf(() => loginAction({}, form({ username: 'Abel', pin: '1234' })));
-    expect(target).toBe('/cashier.html');
+    expect(target).toBe('/cashier');
     const cookie = request.written.get(SESSION_COOKIE)!;
     expect(cookie.value).toMatch(/^[A-Za-z0-9_-]{43}$/);
     expect(cookie.options).toMatchObject({ httpOnly: true, sameSite: 'strict', path: '/' });
@@ -134,7 +134,7 @@ describe('loginAction', () => {
 
   it('sends the kitchen account to its screen whatever next says', async () => {
     app.addStaff({ name: 'Kitchen', pin: '1234', role: 'kitchen' });
-    expect(await redirectOf(() => loginAction({}, form({ username: 'Kitchen', pin: '1234', next: '/reports/daily' })))).toBe('/kds.html');
+    expect(await redirectOf(() => loginAction({}, form({ username: 'Kitchen', pin: '1234', next: '/reports/daily' })))).toBe('/kds');
   });
 
   it('answers a wrong PIN with a plain message, keeps the name, never the PIN, and sets no cookie', async () => {
@@ -194,7 +194,7 @@ describe('/admin hub', () => {
     expect(text(await html(AdminHub()))).toContain('Not allowed');
     resetRequest();
     await signInAs(app, 'Kit', 'kitchen');
-    expect(await redirectOf(() => AdminHub())).toBe('/kds.html');
+    expect(await redirectOf(() => AdminHub())).toBe('/kds');
   });
 });
 

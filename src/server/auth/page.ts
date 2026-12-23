@@ -29,7 +29,7 @@ export type PageAccess = { ok: true; staff: SessionStaff } | { ok: false; staff:
 export async function getPageStaff(roles: readonly StaffRole[], next: string): Promise<PageAccess> {
   const staff = await getSessionStaff();
   if (!staff) redirect(`/login?next=${encodeURIComponent(next)}`);
-  if (staff.role === 'kitchen' && !roles.includes('kitchen')) redirect('/kds.html');
+  if (staff.role === 'kitchen' && !roles.includes('kitchen')) redirect('/kds');
   return { ok: roles.includes(staff.role), staff };
 }
 

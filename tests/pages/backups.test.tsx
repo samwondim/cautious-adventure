@@ -35,7 +35,7 @@ describe('/admin/backups', () => {
     }
     resetRequest();
     await signInAs(app, 'Cook', 'kitchen');
-    expect(await redirectOf(() => BackupsPage())).toBe('/kds.html');
+    expect(await redirectOf(() => BackupsPage())).toBe('/kds');
   });
 
   it('says there are no backups yet, with the download button and the disk use', async () => {
