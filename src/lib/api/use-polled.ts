@@ -14,8 +14,8 @@ export interface PolledState<T> {
 }
 
 /**
- * Poll an endpoint (PORT_PLAN.md 20.2 G7): same interval as the legacy page, paused while the tab is hidden, an
- * immediate fetch when it is shown again. `onData` runs with every good answer before the state changes, which is where
+ * Poll an endpoint (PORT_PLAN.md 20.2 G7): same interval as the legacy page, also while the tab is hidden (it
+ * keeps the session alive and the alerts coming), and an immediate fetch when it is shown again. `onData` runs with every good answer before the state changes, which is where
  * the screens compare with the previous poll to decide on an alert. `paused` skips ticks, never a manual refresh.
  */
 export function usePolled<T extends object>(

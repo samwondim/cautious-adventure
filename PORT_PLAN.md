@@ -902,7 +902,7 @@ The kitchen role may open only `/kds` (and `/login`, logout, and the public page
 | G4 | "Activate notifications / sound" button: user gesture unlocks audio; the button turns green ("NOTIFICATIONS ACTIVE" / "SOUND ON"); `ringing` pulse for 1.5 s when an alert plays | Same button and states. **CHANGE:** the sound is a chime made with the Web Audio API (no hotlink to assets.mixkit.co) |
 | G5 | Alert never plays before the button was pressed | Same |
 | G6 | Names shown: signed-in name and role tag in the header ("Super Admin", "Cashier", "Waitress - my orders") | Same |
-| G7 | Same polling intervals | Same intervals through one hook, `usePolled(key, fetcher, intervalMs)`. **CHANGE:** polling pauses while the tab is hidden and refetches at once when it is shown again (brief); the hook is the one place phase 7 swaps for SSE |
+| G7 | Same polling intervals | Same intervals through one hook, `usePolled(key, fetcher, intervalMs)`. Polling goes on while the tab is hidden, as on the legacy page, and refetches at once when it is shown again; the hook is the one place phase 7 swaps for SSE |
 | G8 | All `alert()`, `confirm()`, `prompt()` | **CHANGE.** Design-system dialogs (`ConfirmDialog`, `FormDialog`) and sonner toasts (18.3.5). Every `confirm` stays a confirmation, with the same facts in the text |
 | G9 | Error code to message table (`USER_FRIENDLY_ERRORS` plus `friendlyError`, with the special `table_in_use` sentence that names the table and the waitress); unknown code shows the code; HTTP error shows "Server error (status N)"; network error: "Network error - could not reach the server. Check your connection and try again." | One table in `src/lib/error-messages.ts` (the cashier-only codes move in). Unknown codes show the generic server message, never the raw code (**CHANGE**, 18.3.6). A test checks that every server code has a message |
 | G10 | Theme: dark only | Dark by default (theme.css); the theme toggle of the shell is offered in the top bar and respected |
@@ -1101,7 +1101,6 @@ All of these are marked **CHANGE** in section 20 and exist for the reason given 
 | Lost session: an error toast with "Your session expired. Sign in again.", then the sign-in page | Same message as the legacy alert, without a blocking dialog |
 | `alert`, `confirm`, `prompt` replaced by dialogs and toasts; the master reset PIN and the warning are one dialog | Design system (18.3.5); the PIN and an explicit "Wipe all orders" press still guard it |
 | Chime synthesised with the Web Audio API | No hotlink to a third party; still unlocked by the activate button |
-| Polling pauses while the tab is hidden and refetches when shown | Brief; one hook, so phase 7 swaps it for SSE. See 21.5 |
 | A tap outside a dialog does not close it (as before); the payment dialog follows the live order while it is open, and tells the person if the order is gone | The legacy popup kept a snapshot |
 | Payment methods, bank methods, custom lines, category order, the drink rule and the reject window come from the settings through `/api/v1` | Section 9 moved them out of the page |
 | Unknown error codes show a general sentence, never the raw code | 18.3.6 |
@@ -1126,7 +1125,7 @@ All of these are marked **CHANGE** in section 20 and exist for the reason given 
 ### 21.5 Not verified, and known consequences
 
 - **Camera, sound, full screen and keyboard lock on a real tablet or phone.** The browser pane blocks the camera (the dialog showed its error text, which is the legacy text), has no speakers to judge a chime, and was not used for full screen. Unit tests cover the photo scaling, the chime schedule and the full screen state machine only. Test the camera over HTTPS at go-live (phase 9).
-- **Hidden tab and the session.** With polling paused while the tab is hidden, a cashier screen left in the background for longer than `session_limit_seconds` (300 s) stops refreshing the session, and the next poll sends the person to the sign-in page. The legacy page kept polling in the background and never expired. Alerts for orders that arrive while the tab is hidden play when the tab is shown again. If this hurts in service, the fix belongs to phase 7 (an SSE connection counts as activity) or a slow keep-alive while hidden.
+- **Hidden tab and the session (fixed in review).** The first version paused polling while the tab was hidden, so a cashier screen left in the background for longer than `session_limit_seconds` (300 s) was signed out, and alerts waited until the tab was shown. Polling now goes on while hidden, as on the legacy page, and refetches at once when the tab is shown.
 - **Receipt popup queue, reject and remove confirmations and the PIN dialog** were checked through the pure modules and the API tests, and not clicked through in the browser pane (the waitress receipt flow was driven through the API with curl). The master reset dialog was not run (it would wipe the dev copy).
 - **Dark theme** was not looked at in the pane (it had a light theme cookie); both themes use only tokens from `theme.css`, which the contrast test covers.
 - **Two screens at once.** No second-tab check of a receipt arriving at an open cashier screen.

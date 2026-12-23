@@ -27,7 +27,7 @@ describe('createPoller', () => {
     poller.stop();
   });
 
-  it('stops polling while the tab is hidden and fetches again at once when it is shown', async () => {
+  it('keeps polling while the tab is hidden, so the session stays alive and alerts still come', async () => {
     const visible = { current: true };
     const { poller, fetch } = setup({ visible });
     poller.start();
@@ -35,26 +35,26 @@ describe('createPoller', () => {
     visible.current = false;
     poller.visibilityChanged();
     await vi.advanceTimersByTimeAsync(30_000);
+    expect(fetch).toHaveBeenCalledTimes(11);
+    poller.stop();
+  });
+
+  it('starts while hidden, and fetches at once when the tab is shown again', async () => {
+    const visible = { current: false };
+    const { poller, fetch } = setup({ visible });
+    poller.start();
+    await vi.advanceTimersByTimeAsync(0);
     expect(fetch).toHaveBeenCalledTimes(1);
+    await vi.advanceTimersByTimeAsync(1000);
     visible.current = true;
     poller.visibilityChanged();
     await vi.advanceTimersByTimeAsync(0);
     expect(fetch).toHaveBeenCalledTimes(2);
-    await vi.advanceTimersByTimeAsync(3000);
+    // The interval restarts from the moment the tab was shown.
+    await vi.advanceTimersByTimeAsync(2999);
+    expect(fetch).toHaveBeenCalledTimes(2);
+    await vi.advanceTimersByTimeAsync(1);
     expect(fetch).toHaveBeenCalledTimes(3);
-    poller.stop();
-  });
-
-  it('does not start while hidden, and a tick that lands while hidden is skipped', async () => {
-    const visible = { current: false };
-    const { poller, fetch } = setup({ visible });
-    poller.start();
-    await vi.advanceTimersByTimeAsync(10_000);
-    expect(fetch).not.toHaveBeenCalled();
-    visible.current = true;
-    poller.visibilityChanged();
-    await vi.advanceTimersByTimeAsync(0);
-    expect(fetch).toHaveBeenCalledTimes(1);
     poller.stop();
   });
 
