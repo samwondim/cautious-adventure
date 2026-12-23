@@ -3,7 +3,6 @@
 import { BarChart3, ChefHat, FileText, LogOut, Plus, Receipt, Settings2, ShieldCheck, Users, UtensilsCrossed, Ban, UserPlus, Download } from 'lucide-react';
 import { useCallback, useEffect, useRef, useState } from 'react';
 import { notify } from '@/components/origin/notify';
-import { StatusBadge } from '@/components/origin/StatusBadge';
 import { ThemeToggle } from '@/components/shell/ThemeToggle';
 import { Button } from '@/components/ui/button';
 import { Input } from '@/components/ui/input';
@@ -12,12 +11,15 @@ import type { ApiCompletedOrder, ApiOrder, ApiOrderItem, ApiRequestPill, ApiWait
 import { usePolled } from '@/lib/api/use-polled';
 import { ERROR_MESSAGES, failureMessage } from '@/lib/error-messages';
 import { emptyMemory, enqueueReceipts, nextReceiptPopup, onCompleted, onOrders, type AlertMemory } from '@/lib/screens/alerts';
+import { LiveProvider } from '@/lib/live/provider';
+import { LIVE_TOPICS } from '@/lib/live/topics';
 import { csvUrl, dailyReportUrl, rangeProblem, reportRange } from '@/lib/screens/report-range';
 import { rejectSecondsLeft } from '@/lib/screens/reject-window';
 import type { Theme } from '@/lib/theme';
 import { cn } from '@/lib/utils';
 import { logoutAction } from '@/server/actions/session';
 import { useAlertSound, useNow, useSessionGuard } from '../hooks';
+import { LiveIndicator } from '../LiveIndicator';
 import { SoundButton } from '../SoundButton';
 import { AddItemDialog } from './AddItemDialog';
 import { MasterResetDialog, NoReceiptNamesDialog, RejectPinDialog } from './AdminDialogs';
@@ -28,7 +30,7 @@ import { PaymentDialog } from './PaymentDialog';
 import { OrderConfirm, type OrderConfirmation } from './OrderConfirm';
 import { RequestPills } from './RequestPills';
 
-/** Poll intervals of the legacy cashier page, in milliseconds. */
+/** Poll intervals of the legacy cashier page, in milliseconds: used only while the live stream is down. */
 export const POLL = { orders: 4000, completed: 5000, requests: 5000, menu: 6000, waiters: 30_000 } as const;
 
 export interface CashierStaff {
@@ -50,8 +52,24 @@ type Confirm = OrderConfirmation;
 
 const ROLE_TAG: Record<CashierStaff['role'], string> = { admin: 'Super Admin', cashier: 'Cashier', waitress: 'Waitress, my orders' };
 
-/** The cashier, admin and waitress screen (PORT_PLAN.md 20.4). One page that adapts to the role. */
-export function CashierScreen({ staff, config, theme, today }: { staff: CashierStaff; config: ConfigResponse; theme: Theme; today: string }) {
+interface CashierProps {
+  staff: CashierStaff;
+  config: ConfigResponse;
+  theme: Theme;
+  today: string;
+}
+
+/** The cashier, admin and waitress screen (PORT_PLAN.md 20.4), with the tab's live stream (22.2). */
+export function CashierScreen(props: CashierProps) {
+  return (
+    <LiveProvider topics={LIVE_TOPICS}>
+      <CashierBoard {...props} />
+    </LiveProvider>
+  );
+}
+
+/** One page that adapts to the role. */
+function CashierBoard({ staff, config, theme, today }: CashierProps) {
   const { role } = staff;
   const isWaitress = role === 'waitress';
   const isAdmin = role === 'admin';
@@ -107,6 +125,7 @@ export function CashierScreen({ staff, config, theme, today }: { staff: CashierS
   }, [isWaitress, setModal]);
 
   const ordersPoll = usePolled(() => apiGet<OrdersResponse>('orders'), POLL.orders, {
+    topics: ['orders', 'settings'],
     onData: (data) => {
       const change = onOrders(memory.current, data.orders, role);
       memory.current = change.memory;
@@ -118,10 +137,11 @@ export function CashierScreen({ staff, config, theme, today }: { staff: CashierS
       processQueueRef.current();
     },
   });
-  const menuPoll = usePolled(() => apiGet<MenuResponse>('menu'), POLL.menu);
-  const waitersPoll = usePolled(() => apiGet<{ waiters: ApiWaiter[] }>('waiters'), POLL.waiters, { enabled: !isWaitress });
-  const requestsPoll = usePolled(() => apiGet<{ requests: ApiRequestPill[] }>('requests'), POLL.requests);
+  const menuPoll = usePolled(() => apiGet<MenuResponse>('menu'), POLL.menu, { topics: ['menu'] });
+  const waitersPoll = usePolled(() => apiGet<{ waiters: ApiWaiter[] }>('waiters'), POLL.waiters, { topics: ['staff'], enabled: !isWaitress });
+  const requestsPoll = usePolled(() => apiGet<{ requests: ApiRequestPill[] }>('requests'), POLL.requests, { topics: ['requests'] });
   usePolled(() => apiGet<{ orders: ApiCompletedOrder[] }>('completed'), POLL.completed, {
+    topics: ['orders'],
     onData: (data) => {
       const result = onCompleted(memory.current, data.orders, role);
       memory.current = result.memory;
@@ -196,7 +216,7 @@ export function CashierScreen({ staff, config, theme, today }: { staff: CashierS
           <div>
             <h1 className="font-display text-[26px] font-semibold tracking-[0.04em] text-accent uppercase">Origin command center</h1>
             <p className="flex flex-wrap items-center gap-2 text-xs text-muted">
-              <StatusBadge status="ok">System live</StatusBadge>
+              <LiveIndicator />
               <span>
                 {staff.name} ({ROLE_TAG[role]})
               </span>

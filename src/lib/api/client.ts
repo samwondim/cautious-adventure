@@ -31,7 +31,7 @@ export async function apiRequest<T extends object = object>(method: 'GET' | 'POS
     }
     if (typeof data !== 'object' || data === null || typeof (data as { ok?: unknown }).ok !== 'boolean') return { ok: false, error: 'bad_response', status: res.status };
     const result = data as ApiResult<T>;
-    if (!result.ok && result.error === 'not_authenticated') sessionLost();
+    if (!result.ok && result.error === 'not_authenticated') reportSessionLost();
     return result;
   } catch {
     return { ok: false, error: 'network_error' };
@@ -52,7 +52,8 @@ export function onSessionLost(handler: (() => void) | null): void {
   lostReported = false;
 }
 
-function sessionLost(): void {
+/** Also called when the live stream says the session is gone. */
+export function reportSessionLost(): void {
   if (lostReported) return;
   lostReported = true;
   lostHandler?.();

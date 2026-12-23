@@ -3,26 +3,44 @@
 import { Expand, LogOut, Minimize2, X } from 'lucide-react';
 import { useCallback, useEffect, useMemo, useRef, useState } from 'react';
 import { notify } from '@/components/origin/notify';
-import { StatusBadge } from '@/components/origin/StatusBadge';
 import { ThemeToggle } from '@/components/shell/ThemeToggle';
 import { Button } from '@/components/ui/button';
 import { apiGet, apiPost } from '@/lib/api/client';
 import type { ApiKdsOrder } from '@/lib/api/types';
 import { usePolled } from '@/lib/api/use-polled';
+import { LiveProvider } from '@/lib/live/provider';
+import type { LiveTopic } from '@/lib/live/topics';
 import { FLASH_MS, NEW_PULSE_MS, findNewTickets, makeFlash, openCount, pruneFlashes, readyErrorMessage, visibleTickets, type Flash } from '@/lib/screens/kds-board';
 import type { Theme } from '@/lib/theme';
 import { logoutAction } from '@/server/actions/session';
 import { useAlertSound, useNow, useSessionGuard } from '../hooks';
+import { LiveIndicator } from '../LiveIndicator';
 import { SoundButton } from '../SoundButton';
 import { KitchenTicket } from './KitchenTicket';
 import { RecentDrawer } from './RecentDrawer';
 import { useFullscreen } from './useFullscreen';
 
-/** Poll interval of the legacy kitchen page. */
+/** Poll interval of the legacy kitchen page: used only while the live stream is down. */
 export const KDS_POLL_MS = 3000;
 
-/** The kitchen display: open tickets, a big READY button per dish, recently served, full screen (PORT_PLAN.md 20.3). */
-export function KdsScreen({ staffName, theme }: { staffName: string; theme: Theme }) {
+const KDS_TOPICS: readonly LiveTopic[] = ['orders', 'menu', 'staff'];
+
+interface KdsProps {
+  staffName: string;
+  theme: Theme;
+}
+
+/** The kitchen display (PORT_PLAN.md 20.3), with the tab's live stream (22.2). */
+export function KdsScreen(props: KdsProps) {
+  return (
+    <LiveProvider topics={KDS_TOPICS}>
+      <KdsBoard {...props} />
+    </LiveProvider>
+  );
+}
+
+/** Open tickets, a big READY button per dish, recently served, full screen. */
+function KdsBoard({ staffName, theme }: KdsProps) {
   useSessionGuard('/kds');
   const sound = useAlertSound();
   const fullscreen = useFullscreen();
@@ -44,6 +62,7 @@ export function KdsScreen({ staffName, theme }: { staffName: string; theme: Them
   }, []);
 
   const { error, refresh } = usePolled(() => apiGet<{ orders: ApiKdsOrder[] }>('kds/orders'), KDS_POLL_MS, {
+    topics: ['orders', 'menu'],
     // Never overwrite a tap that is still being saved (K1).
     paused: saving.size > 0,
     onData: (data) => {
@@ -89,7 +108,7 @@ export function KdsScreen({ staffName, theme }: { staffName: string; theme: Them
         <div>
           <h1 className="font-display text-2xl font-semibold tracking-[0.08em] text-accent uppercase">Kitchen display</h1>
           <p className="flex items-center gap-2 text-xs text-muted">
-            <StatusBadge status="ok">Live</StatusBadge>
+            <LiveIndicator onlyWhenNotLive />
             <span>{staffName}</span>
           </p>
         </div>

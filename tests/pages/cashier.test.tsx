@@ -60,6 +60,13 @@ describe('/cashier access', () => {
     await signInAs(app, 'Elias', 'cashier');
     expect(text(await html(CashierPage()))).toContain('Elias (Cashier)');
   });
+
+  it('shows the state of the live stream in the header, not a fixed "live"', async () => {
+    await signInAs(app, 'Elias', 'cashier');
+    const plain = text(await html(CashierPage()));
+    expect(plain).toContain('Connecting'); // nothing has connected while the server renders
+    expect(plain).not.toContain('System live');
+  });
 });
 
 const order = (extra: Partial<ApiOrder> = {}): ApiOrder => ({

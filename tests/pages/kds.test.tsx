@@ -33,6 +33,8 @@ describe('/kds access', () => {
     expect(plain).toContain('Loading orders');
     for (const label of ['Recent', 'Activate sound', 'Full screen', 'Sign out']) expect(markup).toContain(label);
     expect(plain).toContain('0 open');
+    // The kitchen screen shows the live indicator only when the stream is down.
+    for (const word of ['Live', 'Connecting', 'Reconnecting']) expect(plain).not.toContain(word);
   });
 
   it('shows a waitress the Not allowed page, not the kitchen board', async () => {

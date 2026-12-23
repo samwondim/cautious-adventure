@@ -2,6 +2,8 @@
 
 import { useCallback, useEffect, useRef, useState } from 'react';
 import type { ApiResult } from './types';
+import { useLive } from '../live/provider';
+import type { LiveTopic } from '../live/topics';
 import { createPoller, type Poller } from './poller';
 
 export interface PolledState<T> {
@@ -14,16 +16,20 @@ export interface PolledState<T> {
 }
 
 /**
- * Poll an endpoint (PORT_PLAN.md 20.2 G7): same interval as the legacy page, also while the tab is hidden (it
- * keeps the session alive and the alerts coming), and an immediate fetch when it is shown again. `onData` runs with every good answer before the state changes, which is where
- * the screens compare with the previous poll to decide on an alert. `paused` skips ticks, never a manual refresh.
+ * Keep an endpoint's answer current (PORT_PLAN.md 20.2 G7 and 22.2). With `topics` and a `LiveProvider` above, it
+ * fetches when the server says one of those topics changed and never on a timer. Without them, or while the stream is
+ * not up, it polls: same interval as the legacy page, also while the tab is hidden (it keeps the session alive and the
+ * alerts coming). `onData` runs with every good answer before the state changes, which is where the screens compare
+ * with the previous answer to decide on an alert. `paused` holds back ticks and changes, never a manual refresh.
  */
 export function usePolled<T extends object>(
   fetcher: () => Promise<ApiResult<T>>,
   intervalMs: number,
-  options: { enabled?: boolean; paused?: boolean; onData?: (data: T) => void; onError?: (error: string) => void } = {},
+  options: { topics?: readonly LiveTopic[]; enabled?: boolean; paused?: boolean; onData?: (data: T) => void; onError?: (error: string) => void } = {},
 ): PolledState<T> {
   const { enabled = true } = options;
+  const topics = options.topics?.join(',') ?? '';
+  const live = useLive();
   const [data, setData] = useState<T | null>(null);
   const [error, setError] = useState<string | null>(null);
   const latest = useRef({ fetcher, onData: options.onData, onError: options.onError, paused: options.paused ?? false });
@@ -31,6 +37,7 @@ export function usePolled<T extends object>(
 
   useEffect(() => {
     latest.current = { fetcher, onData: options.onData, onError: options.onError, paused: options.paused ?? false };
+    poller.current?.resume();
   });
 
   useEffect(() => {
@@ -40,6 +47,7 @@ export function usePolled<T extends object>(
       intervalMs,
       paused: () => latest.current.paused,
       isVisible: () => document.visibilityState !== 'hidden',
+      failed: (result) => !result.ok,
       onResult: (result) => {
         if (result.ok) {
           latest.current.onData?.(result);
@@ -54,13 +62,20 @@ export function usePolled<T extends object>(
     poller.current = p;
     const onVisibility = () => p.visibilityChanged();
     document.addEventListener('visibilitychange', onVisibility);
+    const off: (() => void)[] = [];
+    if (live && topics) {
+      const follow = () => p.setLive(live.status() === 'live');
+      follow();
+      off.push(live.onStatus(follow), live.subscribe(topics.split(',') as LiveTopic[], () => p.notify()));
+    }
     p.start();
     return () => {
+      for (const unsubscribe of off) unsubscribe();
       document.removeEventListener('visibilitychange', onVisibility);
       p.stop();
       poller.current = null;
     };
-  }, [enabled, intervalMs]);
+  }, [enabled, intervalMs, live, topics]);
 
   const refresh = useCallback(async () => {
     await poller.current?.refresh();

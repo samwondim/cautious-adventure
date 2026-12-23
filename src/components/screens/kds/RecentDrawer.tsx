@@ -9,12 +9,17 @@ import { apiGet, apiPost } from '@/lib/api/client';
 import type { ApiKdsRecent } from '@/lib/api/types';
 import { usePolled } from '@/lib/api/use-polled';
 import { formatTime } from '@/lib/format';
-import { fmtAgo } from '@/lib/screens/kds-board';
-import { toActionResult } from '../hooks';
+import { elapsedSince, fmtAgo } from '@/lib/screens/kds-board';
+import { toActionResult, useNow } from '../hooks';
 
-/** Recently served orders (K14 to K17). Polls every 5 seconds while open, and not at all while closed. */
+/**
+ * Recently served orders (K14 to K17). Read while open (on each change of the orders, or every 5 seconds without the
+ * live stream), and not at all while closed.
+ */
 export function RecentDrawer({ open, onOpenChange, onRecalled }: { open: boolean; onOpenChange: (open: boolean) => void; onRecalled: () => void }) {
-  const { data } = usePolled(() => apiGet<{ orders: ApiKdsRecent[] }>('kds/recent'), 5000, { enabled: open });
+  const [fetchedAt, setFetchedAt] = useState(0);
+  const [now] = useNow(10_000);
+  const { data } = usePolled(() => apiGet<{ orders: ApiKdsRecent[] }>('kds/recent'), 5000, { topics: ['orders'], enabled: open, onData: () => setFetchedAt(Date.now()) });
   const [target, setTarget] = useState<ApiKdsRecent | null>(null);
 
   return (
@@ -37,7 +42,7 @@ export function RecentDrawer({ open, onOpenChange, onRecalled }: { open: boolean
                     <div className="flex items-baseline justify-between gap-2">
                       <span className="font-display text-xl tracking-[0.06em] text-accent uppercase">Table {o.table_no}</span>
                       <span className="text-xs whitespace-nowrap">
-                        {fmtAgo(o.ago_seconds)}
+                        {fmtAgo(elapsedSince(o.ago_seconds, fetchedAt, now))}
                         {o.ready_at ? ` \u00b7 ${formatTime(o.ready_at)}` : ''}
                       </span>
                     </div>
