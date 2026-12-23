@@ -14,6 +14,7 @@ interface Options {
   form?: FormData;
   query?: string;
   origin?: string | null;
+  signal?: AbortSignal;
 }
 
 /** Call `/api/v1/<path>` straight on the route handler, as Next would. */
@@ -39,6 +40,7 @@ export function v1Raw(method: 'GET' | 'POST', path: string, who: Person | null, 
     method,
     headers,
     body: method === 'GET' ? undefined : (opts.form ?? JSON.stringify(opts.body ?? {})),
+    signal: opts.signal,
   });
   const handler = method === 'GET' ? v1Get : v1Post;
   return handler(req, { params: Promise.resolve({ path: path.split('/') }) });

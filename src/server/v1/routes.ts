@@ -1,5 +1,6 @@
 /** The `/api/v1` route table (PORT_PLAN.md 20.5). Each route has the roles of the legacy endpoint it mirrors. */
 import { z } from 'zod';
+import { ALL_ROLES } from '../auth/guard';
 import { jsonError } from '../auth/http';
 import { MAX_IMAGE_BYTES } from '../domain/images';
 import { exportOrdersCsv } from '../domain/csv';
@@ -14,6 +15,7 @@ import { clearRequest, listOpenRequests, listWaiters } from '../domain/requests'
 import { masterReset } from '../domain/reset';
 import { readNoReceiptNames, saveNoReceiptNames, setWaitressManualOrder } from '../domain/settings-writes';
 import { field, parseForm } from '../legacy/support';
+import { liveResponse } from '../live/response';
 import { configV1, menuV1, ordersV1 } from './read-models';
 import { route, type V1Route } from './router';
 
@@ -30,6 +32,9 @@ const cartLine = z.object({
 });
 
 export const v1Routes: readonly V1Route[] = [
+  // ---- live updates: a stream of version numbers, after which the screens refetch (section 22) ----
+  route({ method: 'GET', path: 'live', endpoint: 'live', roles: ALL_ROLES, run: ({ app, call, staff, query }) => liveResponse(app, call.req, staff, query.get('topics')) }),
+
   // ---- reads polled by the screens ----
   route({ method: 'GET', path: 'config', endpoint: 'get_menu', roles: ALL_SCREEN, run: ({ app }) => configV1(app) }),
   route({ method: 'GET', path: 'orders', endpoint: 'get_orders', roles: ALL_SCREEN, run: ({ app, staff }) => ordersV1(app, staff) }),

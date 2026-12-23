@@ -11,8 +11,8 @@ import type { AppContext } from '../context';
 import { clearedSessionCookie, authenticate, readSessionToken, type SessionStaff } from './sessions';
 import { jsonError } from './http';
 
-/** The only endpoints a `kitchen` account may use, whatever roles an endpoint lists. */
-export const KITCHEN_ENDPOINTS: ReadonlySet<string> = new Set(['login', 'logout', 'whoami', 'kds_orders', 'kds_ready', 'kds_recent']);
+/** The only endpoints a `kitchen` account may use, whatever roles an endpoint lists. `live` is `/api/v1` only. */
+export const KITCHEN_ENDPOINTS: ReadonlySet<string> = new Set(['login', 'logout', 'whoami', 'kds_orders', 'kds_ready', 'kds_recent', 'live']);
 
 export const ALL_ROLES: readonly StaffRole[] = ['admin', 'cashier', 'waitress', 'kitchen'];
 

@@ -8,6 +8,7 @@ export const ERROR_STATUS: Record<string, number> = {
   not_allowed: 403,
   bad_origin: 403,
   too_many_attempts: 429,
+  too_many_streams: 429,
   method_not_allowed: 405,
   not_found: 404,
   server_error: 500,

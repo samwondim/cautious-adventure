@@ -62,6 +62,6 @@ describe('kitchen role', () => {
   });
 
   it('the allowlist is exactly login, logout, whoami, kds_orders, kds_ready, kds_recent', () => {
-    expect([...KITCHEN_ENDPOINTS].sort()).toEqual(['kds_orders', 'kds_ready', 'kds_recent', 'login', 'logout', 'whoami']);
+    expect([...KITCHEN_ENDPOINTS].sort()).toEqual(['kds_orders', 'kds_ready', 'kds_recent', 'live', 'login', 'logout', 'whoami']);
   });
 });
