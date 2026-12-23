@@ -23,6 +23,8 @@ export function rejectWindowSeconds(db: Executor): number {
 export interface PaymentMethod {
   name: string;
   needsReceipt: boolean;
+  /** A path under `public/` such as `assets/payment/cash.svg`; null when the setting names none. */
+  icon: string | null;
 }
 
 /** The configured payment methods. A missing or unreadable setting falls back to the legacy four. */
@@ -32,7 +34,12 @@ export function paymentMethods(db: Executor): PaymentMethod[] {
     const out: PaymentMethod[] = [];
     for (const m of raw) {
       if (typeof m !== 'object' || m === null || typeof (m as { name?: unknown }).name !== 'string') return null;
-      out.push({ name: (m as { name: string }).name, needsReceipt: (m as { needs_receipt?: unknown }).needs_receipt === true });
+      const icon = (m as { icon?: unknown }).icon;
+      out.push({
+        name: (m as { name: string }).name,
+        needsReceipt: (m as { needs_receipt?: unknown }).needs_receipt === true,
+        icon: typeof icon === 'string' && icon.trim() ? icon.trim() : null,
+      });
     }
     return out;
   };
