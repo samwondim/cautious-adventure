@@ -874,3 +874,194 @@ The page messages also cover `pin_format`, `pin_in_use`, `cannot_edit_self`, `na
 - Still not verified: a scan of a printed code with a phone camera (the browser pane has no camera) and keyboard-only use of every dialog beyond Escape and focus return.
 - Known and accepted: receipt thumbnails download the full photo (about 190 KB each, so about 9 MB for a page of 50), fine on the local network; imported staff have no colour until one is picked; free-text tip names split one person across spellings ("Nestanet", "Netsanet", "N").
 - A stale `.next/types` makes `tsc` fail after a route is deleted until `next build` has run again.
+
+---
+
+## 20. Phase 8 plan: the cashier and kitchen screens in React
+
+Written 2026-12-23 from a line-by-line read of `public/cashier.html` (435 lines), `cashier.js` (1,144), `kds.html` (142) and `kds.js` (282). The legacy pages stay in `public/` until step 5 of the work order, so every item below can be checked against them. Role tags: **A** admin, **C** cashier, **W** waitress, **K** kitchen, **all** every role that may open the page.
+
+The checklist is the acceptance list for phase 8: each line is ported, or changed on purpose (marked **CHANGE** with the reason). Section 21 records the final status of every line.
+
+### 20.1 Who may open what
+
+| Page | Allowed | Everyone else |
+|---|---|---|
+| `/cashier` | A, C, W | no session: `/login?next=/cashier`; K: redirect to `/kds`; |
+| `/kds` | A, C, K | no session: `/login?next=/kds`; W: the "Not allowed" page (the legacy page showed its sign-in form to a waitress) |
+
+The kitchen role may open only `/kds` (and `/login`, logout, and the public pages). The API keeps its own allow-list (`kds_orders`, `kds_ready`, `kds_recent`, `whoami`).
+
+### 20.2 Parity checklist: both screens
+
+| # | Behaviour (legacy) | Port |
+|---|---|---|
+| G1 | Sign-in overlay on the page (username, PIN, error texts: too many attempts, incorrect username or PIN, enter both, connection error); resumes an existing session through `whoami` | **CHANGE.** The page needs a session: no session redirects to `/login?next=`, which has the same texts and the same lockout. `whoami` is no longer needed by the screens |
+| G2 | `not_authenticated` from any call: alert "Your session expired - please log in again." then reload (cashier); the kitchen screen shows its sign-in form | An error toast with the same sentence, then a navigation to `/login?next=` |
+| G3 | Logout button (icon), then reload | Logout button (Server Action `logoutAction`), lands on `/login` |
+| G4 | "Activate notifications / sound" button: user gesture unlocks audio; the button turns green ("NOTIFICATIONS ACTIVE" / "SOUND ON"); `ringing` pulse for 1.5 s when an alert plays | Same button and states. **CHANGE:** the sound is a chime made with the Web Audio API (no hotlink to assets.mixkit.co) |
+| G5 | Alert never plays before the button was pressed | Same |
+| G6 | Names shown: signed-in name and role tag in the header ("Super Admin", "Cashier", "Waitress - my orders") | Same |
+| G7 | Same polling intervals | Same intervals through one hook, `usePolled(key, fetcher, intervalMs)`. **CHANGE:** polling pauses while the tab is hidden and refetches at once when it is shown again (brief); the hook is the one place phase 7 swaps for SSE |
+| G8 | All `alert()`, `confirm()`, `prompt()` | **CHANGE.** Design-system dialogs (`ConfirmDialog`, `FormDialog`) and sonner toasts (18.3.5). Every `confirm` stays a confirmation, with the same facts in the text |
+| G9 | Error code to message table (`USER_FRIENDLY_ERRORS` plus `friendlyError`, with the special `table_in_use` sentence that names the table and the waitress); unknown code shows the code; HTTP error shows "Server error (status N)"; network error: "Network error - could not reach the server. Check your connection and try again." | One table in `src/lib/error-messages.ts` (the cashier-only codes move in). Unknown codes show the generic server message, never the raw code (**CHANGE**, 18.3.6). A test checks that every server code has a message |
+| G10 | Theme: dark only | Dark by default (theme.css); the theme toggle of the shell is offered in the top bar and respected |
+| G11 | Legacy look: tan/Oswald headings, big buttons, tablet and phone use | 18.3 design system; 48px rows; touch targets at least 44px on these screens; works at 360px (waitress phones) and on a TV |
+
+### 20.3 Parity checklist: `/kds` (kitchen screen)
+
+| # | Behaviour (legacy `kds.js`) | Port |
+|---|---|---|
+| K1 | Poll `kds_orders` every 3000 ms; skipped while a ready tap is in flight (`inFlight > 0`) | Same, `usePolled` with a `paused` flag while a save is in flight |
+| K2 | 8 s timeout on every request (A17); a timeout is `network_error` | Same, in the one API client |
+| K3 | Tickets sorted by order id ascending, in an auto-fill grid (min 330 px); empty state "NO OPEN ORDERS" | Same |
+| K4 | Header: "KITCHEN DISPLAY", "LIVE - name", count pill "N open" (finished-flash tickets not counted) | Same |
+| K5 | Ticket: "TABLE x", elapsed timer m:ss from `age_seconds` plus time since the fetch, "sent HH:MM" (device local, 24 h) and waitress name; top border yellow, orange from 10 min, red from 20 min (`LATE_MIN`, `VERY_LATE_MIN`) | Same. **CHANGE:** the "sent" time is Addis time (18.3.6), not the device zone; both are the same on the restaurant's devices |
+| K6 | Timers tick every 1000 ms without redrawing the grid | Same (a `useNow` tick; only text nodes change) |
+| K7 | New ticket (id not seen, not a flash): pulse the ticket for 2.6 s, sound alert; not on the first load | Same; the pulse respects `prefers-reduced-motion` |
+| K8 | One box per kitchen item: quantity ("2x"), name, "Waiting m:ss" (item `wait_seconds` plus time since fetch, shown only while not ready), background = menu item colour (`kds_color`, default `#4a4a4a`), text black or white by luminance (`textOn`, threshold 150) | Same, with a pure `textOn` and tests |
+| K9 | READY button per item; ready item turns green, name struck through, button reads "READY - tap to undo" and toggles back | Same (`order_item_id`, `ready: true/false`) |
+| K10 | Button disabled while saving; tapping blocks the poll overwrite | Same |
+| K11 | When the response says `order_done`: the ticket stays 3500 ms with the "COMPLETED - Cashier has been notified" overlay, all items ready, buttons disabled; then it goes | Same (`FLASH_MS`) |
+| K12 | Save error messages: `order_not_editable` "That order was already closed by the cashier."; `not_a_kitchen_item`; `not_allowed` "This account cannot mark items ready."; `too_many_attempts`; otherwise "Could not save - check the connection and tap again."; then refetch | Same sentences as toasts; refetch |
+| K13 | Do not redraw when nothing changed (`lastRenderKey`) | React reconciliation; the ticket list is keyed by order id |
+| K14 | RECENT button opens a right drawer "LAST 10 SERVED" (the server returns up to 30 within 2 h; the title says 10) | Same drawer (sheet). **CHANGE:** the title says "Recently served" because it lists up to 30 |
+| K15 | Recent list polls `kds_recent` every 5000 ms while open; stops on close | Same |
+| K16 | Recent card: table, "just now" / "N min ago" / "N h M min ago" plus the ready time, waitress, items "2x name"; `can_undo`: "BRING BACK TO SCREEN", else "PAID & CLOSED BY CASHIER" | Same |
+| K17 | Bring back: confirm "Bring TABLE x back to the kitchen screen?"; one request `{order_id, ready:false}` (A16); on failure "Could not bring the whole order back - check and try again."; close the drawer; refetch | Same, with a confirm dialog |
+| K18 | Fullscreen button (toggle); `requestFullscreen` with `navigationUI: hide`; keyboard lock of Escape where supported | Same |
+| K19 | In fullscreen a red round exit button (top right); Esc exits on purpose | Same |
+| K20 | If fullscreen ends without the user asking (swipe or drag), an orange "BACK TO FULL SCREEN" button shows for 15 s | Same (pure state machine, tested) |
+| K21 | Toast bottom centre, 4 s | sonner toast |
+| K22 | The page is for admin, cashier and kitchen; a waitress is sent to the sign-in form | **CHANGE:** the "Not allowed" page (G1) |
+| K23 | "KITCHEN SCREEN" button of the cashier page opens `kds.html` in a new tab | Link to `/kds`, new tab, same roles (hidden for W) |
+
+### 20.4 Parity checklist: `/cashier`
+
+**Header and toolbar**
+
+| # | Behaviour (legacy `cashier.js` / `cashier.html`) | Port |
+|---|---|---|
+| C1 | Title "ORIGIN COMMAND CENTER", "SYSTEM LIVE - name (SUPER ADMIN / CASHIER / WAITRESS - MY ORDERS)" | Same, in the 18.3 type scale |
+| C2 | Request pills under the header, from `get_requests` every 5000 ms: "CALL WAITER - TABLE 7" (blue) or "THE BILL - TABLE 7" (green), a tick button clears (`clear_request`, then refetch); shown to every role | Same. The pill label now names the type in words (a "Bill" pill is not only a colour) |
+| C3 | Toolbar buttons by role. A only: MENU MANAGER, WAITRESS ORDERS toggle, DOWNLOAD CSV, PAYMENT RECEIPTS, KITCHEN REPORT, STAFF & ACCESS, NO-RECEIPT NAMES, BACKUP, MASTER RESET. A, C (hidden from W): KITCHEN SCREEN, the two date fields, DAILY REPORTS. Everyone: MANUAL ORDER (W only when waitress orders are ON) | Same visibility. Note the legacy page hides "admin only" buttons from cashiers and waitresses alike, and the server still allows cashiers on the menu endpoints; the UI keeps the legacy visibility |
+| C4 | Report links open in a new tab: `report.html?start&end`, `receipts_report.html`, `kds_report.html`, `admin.html`, `backup.html` | Links to `/reports/daily?start&end`, `/reports/receipts`, `/reports/kitchen`, `/admin/staff`, `/admin/backups`, new tab |
+| C5 | Date fields default to today (device date); the range is swapped when start is after end; one empty field copies the other | Same (pure `reportRange`, tested). Default is the Addis day |
+| C6 | DOWNLOAD CSV: refuses with the `bad_dates` / `range_too_long` text before leaving the page (366 days), then navigates to `export_csv` | Same, a normal download link to the v1 CSV route after the same check |
+| C7 | WAITRESS ORDERS: OFF/ON toggle (`waitress_manual_toggle`, `enabled`), label and state taken from every `get_orders` poll (`waitress_manual`); error: "Could not change the setting: ..." | Same; the toggle is a switch button with `aria-pressed` |
+| C8 | NO-RECEIPT NAMES: loads the current list, prompt "Orders whose table name is one of these never ask for a payment receipt (delivery companies like Beu, Lomi). Write the names separated by commas:", saves, toast "Saved: names" (or "(empty list - every order needs a receipt)"), refetch orders; `list_too_long` error | Same in a form dialog |
+| C9 | MASTER RESET (A): prompt for the admin PIN, then a confirm "DANGER: ... deletes ALL orders, order history and table requests. The server saves a full backup snapshot right before ... download today's CSV first. Proceed?", then `reset`; success: alert "System wiped. Reloading..." and reload; errors `wrong_admin_pin`, `too_many_attempts`, `snapshot_failed`, `reset_not_configured` | **CHANGE:** one destructive dialog with the same warning and a PIN field (two stacked prompts are replaced by one step that still needs the PIN and an explicit "Wipe all orders" press). Same endpoint, same texts |
+
+**Orders grid (poll `get_orders` every 4000 ms)**
+
+| # | Behaviour | Port |
+|---|---|---|
+| C10 | Only orders with at least one item are drawn; empty text "No Active Orders" (W: "No orders assigned to you right now") | Same |
+| C11 | Card: "TABLE x", waitress tag (not for W), "MANUAL" tag for `source = manual`, "Sent at: HH:MM", kitchen banner, receipt banner, item list, "TOTAL: n Br", buttons | Same. Totals come from the server item prices (A4/A5); the card total is shown from the same numbers and never sent back |
+| C12 | Card edge: yellow; purple for manual orders; green with a ring when the kitchen finished; blue ring when a receipt was sent (not for W) | Same, as status borders plus the banner words (never colour alone) |
+| C13 | Kitchen banner: "IN THE KITCHEN - n/m ready" or "KITCHEN FINISHED - you can press Complete" (kitchen items = `kds_status` pending or ready); per-item dot: cooking / ready | Same, dot plus a text label for assistive tech |
+| C14 | Receipt banner: "No payment receipt needed for this order" when `needs_receipt` is false; "RECEIPT SENT - waiting for the cashier" (W) / "RECEIPT RECEIVED from name (CBE + Telebirr)" when `receipt_sent_at` | Same |
+| C15 | Item row: quantity, name, line total; A: minus (reduce by 1) on every item; A, or C inside the reject window: x (remove item); W never | Same; the x disappears the moment the window closes (client clock from `age_seconds` + fetch time; the server decides) |
+| C16 | Reduce item (A): quantity 1 goes to remove; otherwise confirm "Reduce quantity from N to N-1? This will be recorded in the reports." then `update_qty` | Same |
+| C17 | Remove item: confirm "Remove this item? This will be recorded in the reports." then `remove_item`; failure "Could not remove item: ..." | Same |
+| C18 | REJECT ORDER button (not for W): A "Reject Order"; C "Reject Order (m:ss)" counting down the reject window (300 s, from the server clock via `age_seconds`; the window is now a setting sent to the client); after it "Reject locked - needs Super Admin PIN" | Same, ticking once a second without redrawing the grid |
+| C19 | Reject: C after the window opens the PIN dialog; otherwise confirm "Reject and remove this order?" then `delete_order`; `admin_pin_required` opens the PIN dialog; refetch | Same |
+| C20 | Super Admin PIN dialog: "This order is older than 5 minutes. Ask a Super Admin to type their PIN to reject it.", Enter submits, empty: "Enter the Super Admin PIN.", wrong: "Wrong Super Admin PIN." and the field clears; lockout text | Same; "5 minutes" is read from the setting |
+| C21 | ADD ITEM button on every card (W only when waitress orders are ON): opens the add-item modal with a menu browser, cart, "TOTAL TO ADD", the two custom lines, the note that Foil Paper and Take-away Bag are not on the digital menu; empty cart: "Add at least one item first."; sends `add_items`; `order_not_editable` etc. | Same. Custom lines come from the `custom_items` setting through `config` |
+| C22 | COMPLETE button (A, C) opens the payment modal; W gets "Send Receipt" / "Change Receipt" (only when the order needs a receipt) | Same |
+| C23 | Unknown order id when opening the modal: alert "That order is no longer available - it may have just been completed or removed." | Toast, same words |
+
+**Alerts and queues**
+
+| # | Behaviour | Port |
+|---|---|---|
+| C24 | Sound when a new pending order id appears (not on the first poll), for every role | Same |
+| C25 | Sound when an order becomes kitchen-finished (all kitchen items ready), not on the first poll | Same |
+| C26 | Sound when the waitress sends a receipt (`receipt_sent_at` changed for an order), not for W | Same |
+| C27 | Sound when a completed order with a waitress name appears in `get_completed` (every 5000 ms), not for W, not on the first poll | Same |
+| C28 | Receipt popup queue: an order whose receipt was just sent is queued; the payment modal for it opens as soon as no other modal is open (checked after each poll and 400 ms after each modal closes); orders without receipts are skipped | Same as a pure queue module with tests |
+| C29 | Waiters list (`get_waiters`, A and C only) every 30000 ms | Same |
+| C30 | Menu poll (`get_menu`) every 6000 ms | Same |
+
+**Manual order (modal)**
+
+| # | Behaviour | Port |
+|---|---|---|
+| C31 | MANUAL ORDER opens a wide modal: table field (focus and select, attention pulse and hint "Start by writing the table number" while empty), waitress chips (hidden for W; "No waitress accounts yet ..." text when none; attention state while none chosen), menu browser by category, custom-item buttons, cart pinned right | Same layout; two columns from 900 px, stacked below |
+| C32 | Menu browser: only in-stock items, categories in the configured order (unknown ones last, then by name), each tile shows name, price, and "add" or "Nx added"; tile adds one; apostrophes in names are safe (A14) | Same; the category order comes from `menu_categories.sort_order` through `config` instead of a hard-coded list |
+| C33 | Cart lines: "2x name", line price, minus (one less, removes at 0), x (remove line); "No items added yet."; "TOTAL: n Br" | Same. Pure cart module with tests (merging by `menu:<id>` / `custom:<name>`) |
+| C34 | Submit: empty table: "Enter a table number or name." and focus; empty cart: "Add at least one item."; waitresses exist and none chosen (not for W): "Choose the waitress who took this order."; button shows "SUBMITTING..." and is disabled; success clears the cart, the waitress and the table, closes, refetches; failure "Could not submit order: ..." (incl. the `table_in_use` sentence) | Same |
+| C35 | `waiter_id` is sent as 0 for W (the server uses the session) | Same |
+| C36 | The cart is kept if the modal is closed and opened again (cart is a page variable) | Same |
+
+**Payment modal**
+
+| # | Behaviour | Port |
+|---|---|---|
+| C37 | Header "Complete Order" or, for W, "Send Receipt To Cashier"; the order box (table, waitress tag not for W, lines, total, "Receipt sent by X at HH:MM" for A and C) | Same |
+| C38 | Payment methods as big picture buttons (Cash, Telebirr, CBE, Hiyaw, with their images), up to 2, "Select up to 2 payment methods"; a third is refused: "You can select up to 2 payment methods." | Same; the list and which methods are bank methods come from the `payment_methods` setting (not hard-coded). The four images stay in `public/assets/payment` |
+| C39 | W sees only the bank methods; tip box, totals and split box are hidden for W | Same |
+| C40 | Opening the modal pre-selects the bank methods that already have a receipt and shows their uploaded photo (via `receipt_image`) | Same |
+| C41 | Choosing a bank method (when a receipt is required: not for A, not for exempt tables) opens the camera at once; deselecting a method drops its photo | Same |
+| C42 | Receipt chips per bank method: "Uploading X receipt...", "X receipt uploaded" with thumbnail (tap to zoom full screen) and Retake, "X: photo of the receipt required" (A: "receipt photo optional") with Take photo; exempt table: "No payment receipt needed for <table>" | Same |
+| C43 | Camera: live video (back camera preferred, 1920 ideal), frame overlay, hint "Ask the client to open the payment receipt on their phone, then fit it inside the frame.", TAKE PHOTO, then Retake / Use this photo; no gallery or file option; the photo is scaled to 1280 px, JPEG 0.65; errors: no `getUserMedia` ("... Open the system in Chrome or Safari over https ..."), permission denied text; closing stops the stream | Same, getUserMedia. The brief assumed `<input capture>`; the legacy page does not use it, so the live camera is kept (the photo must be taken now) |
+| C44 | Upload: `receipt_upload` multipart (`order_id`, `method`, `image`); retake replaces; ignore the result if the modal changed meanwhile; errors "Receipt photo not saved: ..." | Same |
+| C45 | Split: with two methods, two amount fields "Paid with X (Br)"; first defaults to the total, second 0; editing one sets the other to total minus it (clamped 0..total, 2 decimals); hint "The two amounts must add up to the total below." | Same, pure payment module in cents with tests. **CHANGE:** inputs are whole cents internally; the field accepts decimals |
+| C46 | Tip amount (text, decimal) and "Tip Given To (Waiter Name)"; summary lines Items Total, Tip, Total to Collect, which also re-clamp the split | Same |
+| C47 | Waiter-name chips: names from localStorage `originWaiterNames` (max 8, newest first, case-insensitive de-duplication, removable with the small x), `originLastWaiter` remembered; the field is pre-filled with the order's waitress (A, C) or the signed-in waitress; typing highlights the matching chip; a name is remembered only after a successful completion | Same keys and rules (pure module over a storage interface, tested) |
+| C48 | Confirm checks, in order: stale modal ("This order popup went stale ... tap Complete again."); no method ("Select at least one payment method."; W: "Choose how the client paid ..."); receipt still uploading; missing photo for a bank method when required ("Take a photo of the X receipt first ..."); W path; tip without a name ("You entered a tip - please write the waiter's name who received it.", field turns red and gets focus); split sum off by more than 0.5 Br ("The two payment amounts must add up to the total (n Br).") | Same texts and order |
+| C49 | W path: needs a bank method with a photo; `receipt_submit` with the bank methods; toast "Receipt sent to the cashier"; button "SENDING..." | Same |
+| C50 | A/C path: `complete_order` with methods, amounts, tip, `tip_note` (the raw tip text), `tip_waiter`; button "SAVING..."; success remembers the waiter name, closes, clears receipts, refetches; failure "Could not complete order: ..."; unexpected exception: "Something went wrong completing this order ..." | Same. The server recomputes the total and compares the split (A5); the client total is only shown |
+| C51 | Closing the modal clears receipt state and the camera | Same |
+
+**Menu manager (A)**
+
+| # | Behaviour | Port |
+|---|---|---|
+| C52 | Modal with the add/edit form: photo picker with preview (jpeg, png, webp, gif), name, price, category (free text with the four suggestions), "Show on the public menu" tick, description, ADD TO DIGITAL MENU / SAVE CHANGES; the edit banner "Editing: name" with Cancel | Same; suggestions come from the categories in `config` |
+| C53 | Validation: "Required fields missing" (name, category, price); negative price "Price cannot be negative (use 0 for a free item)."; `save_menu_item` multipart; the button is disabled while saving; photo error texts (too large "max 8 MB", wrong type, upload failed, ...) | Same |
+| C54 | Item list (newest first): thumbnail or "NO PHOTO - tap edit to add", name, category and price, edit and delete icons | Same, 48px rows |
+| C55 | Toggles: IN STOCK / OUT OF STOCK (`toggle_stock`), ON PUBLIC MENU / MANUAL ORDER ONLY (`toggle_public`), SENT TO KITCHEN / NOT SENT (`kds_menu_settings enabled`), kitchen colour picker (`kds_menu_settings color`); drink categories (`/drink|beverage/i`) show "NOT SENT TO KITCHEN (DRINK)" with no toggle or colour; each toggle refetches the menu | Same. The drink rule is read from `menu_categories.sends_to_kitchen` when the category exists, else the legacy regex |
+| C56 | Delete: confirm "Delete this item permanently from the menu?", then `delete_menu_item` (soft delete); the edit form resets if that item was being edited | Same |
+
+**Everything else**
+
+| # | Behaviour | Port |
+|---|---|---|
+| C57 | Receipt zoom overlay (tap to close) | Same (dialog) |
+| C58 | Waitress phones: single column layout, buttons full width | Same |
+| C59 | Escape or the x closes a modal; closing the manual-order modal keeps its cart | Same |
+| C60 | Photos shown in the menu manager and the menu browser come from `menu_image` URLs in `get_menu` | Same |
+
+### 20.5 Data layer
+
+`/api/v1` is a set of thin route handlers behind one catch-all route (`app/api/v1/[...path]/route.ts`), implemented in `src/server/v1/`. Every handler:
+
+- calls `requireStaff(call, roles)` with the **same roles** as the legacy endpoint it mirrors, and the same domain function (`listPendingOrders`, `placeManualOrder`, `completeOrder`, `setKitchenReady` ...), so no rule is written twice;
+- validates its body or query with zod;
+- gets the Origin check, session refresh, lockout and kitchen allow-list from the same code as the legacy dispatcher (`isSameOrigin`, `authenticate`, `KITCHEN_ENDPOINTS`, `beginAttempt` inside `rejectOrder` and `masterReset`);
+- speaks cents (`price_cents`, `total_cents`, `amounts_cents`, `tip_cents`) and ISO times with offsets; the legacy endpoints keep their Birr numbers until phase 9 removes them.
+
+| Method and path | Roles | Domain call |
+|---|---|---|
+| `GET config` | A C W K-no | `paymentMethods`, `customItems`, `rejectWindowSeconds`, menu categories |
+| `GET orders`, `GET completed`, `GET menu`, `GET requests`, `GET waiters` | as legacy | `listPendingOrders`, `listCompletedToday`, `listMenu`, `listOpenRequests`, `listWaiters` |
+| `GET kds/orders`, `GET kds/recent` | A C K | `listKitchenOrders`, `listRecentlyReady` |
+| `POST orders` (manual), `POST orders/:id/items`, `POST orders/:id/reject`, `POST orders/:id/complete`, `POST orders/:id/receipt-submit`, `POST orders/:id/receipts` (multipart) | as legacy | `placeManualOrder`, `addItemsToOrder`, `rejectOrder`, `completeOrder`, `submitReceipts`, `uploadReceipt` |
+| `POST order-items/:id/remove`, `POST order-items/:id/reduce` | as legacy | `removeOrderItem`, `reduceItemQuantity` |
+| `POST requests/:id/clear` | A C W | `clearRequest` |
+| `POST menu` (multipart), `POST menu/:id/stock`, `.../public`, `.../kitchen`, `.../delete` | A C | `saveMenuItem`, `toggleStock`, `togglePublic`, `setKdsSettings`, `deleteMenuItem` |
+| `GET settings/no-receipt-names`, `POST settings/no-receipt-names`, `POST settings/waitress-orders` | as legacy | `readNoReceiptNames`, `saveNoReceiptNames`, `setWaitressManualOrder` |
+| `POST kds/items/:id/ready`, `POST kds/orders/:id/recall` | A C K | `setKitchenReady` |
+| `POST admin/reset` | A | `masterReset` |
+| `GET export/orders.csv`, `GET receipts/:id/image` | as legacy | `exportOrdersCsv`, `openReceiptImage` |
+
+Sign-out is the existing Server Action. The client has one fetch wrapper (`src/lib/api/client.ts`, 8 s timeout, `network_error`, `not_authenticated` handling) and the polling hook (`src/lib/api/use-polled.ts`).
+
+### 20.6 Testability
+
+No jsdom or testing library is installed, so interactive logic lives in pure modules under `src/lib/screens/` with vitest tests: `cart`, `payment`, `waiter-names`, `reject-window`, `kitchen-state`, `receipt-queue`, `alerts` (what changed between two polls), `kds-board` (tickets, flashes, timers, `textOn`, `fmtAgo`), `fullscreen` (the intentional-exit state machine) and `report-range`. Rendered markup is tested the way `tests/pages` does it. API handlers are tested like the legacy contract tests.
+
+### 20.7 Work order
+
+1. This section. 2. Data layer (v1, client, hook, messages). 3. `/kds`, then `/cashier`. 4. Routing (redirects of the `.html` URLs, post-login landing, sidebar, kitchen allow-list). 5. Remove the legacy pages and what only they used; replace the tests that read them; keep `/api/legacy/*` and its tests (removal is a phase 9 cleanup). 6. Section 21.
