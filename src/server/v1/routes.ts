@@ -2,6 +2,7 @@
 import { z } from 'zod';
 import { ALL_ROLES } from '../auth/guard';
 import { jsonError } from '../auth/http';
+import { idleTimeoutSeconds } from '../auth/sessions';
 import { MAX_IMAGE_BYTES } from '../domain/images';
 import { exportOrdersCsv } from '../domain/csv';
 import { listKitchenOrders, listRecentlyReady } from '../domain/kds';
@@ -34,6 +35,9 @@ const cartLine = z.object({
 export const v1Routes: readonly V1Route[] = [
   // ---- live updates: a stream of version numbers, after which the screens refetch (section 22) ----
   route({ method: 'GET', path: 'live', endpoint: 'live', roles: ALL_ROLES, run: ({ app, call, staff, query }) => liveResponse(app, call.req, staff, query.get('topics')) }),
+  // The screen's "still here", about once a minute: the guard above it is what refreshes the session, because the
+  // stream's heartbeat does not (22.6). It answers the idle limit so the screen pings often enough when it is short.
+  route({ method: 'POST', path: 'live/ping', endpoint: 'live', roles: ALL_ROLES, run: ({ app, staff }) => ({ idle_seconds: idleTimeoutSeconds(app.db, staff.role) }) }),
 
   // ---- reads polled by the screens ----
   route({ method: 'GET', path: 'config', endpoint: 'get_menu', roles: ALL_SCREEN, run: ({ app }) => configV1(app) }),

@@ -5,7 +5,7 @@ import { sessions } from '../../src/db/schema';
 import { getHub, MAX_STREAMS_PER_SESSION } from '../../src/server/live/hub';
 import { createTestApp, type TestApp } from '../helpers/app';
 import { addAndLogin, post as legacyPost, type Person } from '../helpers/people';
-import { addCategory, addMenuItem, addRequest } from '../helpers/seed';
+import { addCategory, addMenuItem, addRequest, setSetting } from '../helpers/seed';
 import { readSse, type SseReader } from '../helpers/sse';
 import { v1, v1Post_ as post, v1Raw } from '../helpers/v1';
 
@@ -135,5 +135,37 @@ describe('GET /api/v1/live', () => {
 
   it('is read only', async () => {
     expect((await v1('POST', 'live', cashier)).status).toBe(405);
+  });
+});
+
+describe('POST /api/v1/live/ping', () => {
+  const lastSeen = (who: Person) => app.db.select().from(sessions).where(eq(sessions.staffId, who.id)).get()?.lastSeenAt;
+
+  it('answers the idle limit of the role, the kitchen included', async () => {
+    expect((await post('live/ping', cashier)).body).toEqual({ ok: true, idle_seconds: 300 });
+    expect((await post('live/ping', netsi)).body).toEqual({ ok: true, idle_seconds: 300 });
+    expect((await post('live/ping', kitchen)).body).toEqual({ ok: true, idle_seconds: 12 * 60 * 60 });
+    setSetting(app, 'session_limit_seconds', '120');
+    expect((await post('live/ping', cashier)).body.idle_seconds).toBe(120);
+  });
+
+  it('refreshes the session, so a screen that pings stays signed in past the idle limit', async () => {
+    for (let i = 0; i < 15; i++) {
+      app.advance(60);
+      expect((await post('live/ping', cashier)).body.ok).toBe(true);
+    }
+    expect(Date.parse(lastSeen(cashier)!)).toBe(app.now().getTime());
+  });
+
+  it('answers 401 once the session is gone, and without one', async () => {
+    app.advance(301);
+    expect((await post('live/ping', cashier)).status).toBe(401);
+    expect((await post('live/ping', null)).status).toBe(401);
+  });
+
+  it('needs the same origin', async () => {
+    const res = await v1('POST', 'live/ping', cashier, { origin: 'https://evil.example' });
+    expect(res.status).toBe(403);
+    expect(res.body.error).toBe('bad_origin');
   });
 });

@@ -1196,7 +1196,7 @@ Why triggers, not an event emitted from each write function:
 - Cleans up on `request.signal` abort: unsubscribes, clears its timers.
 
 **Sessions.**
-- **The stream keeps the sign-in alive, as polling does today.** Idle sign-out is 5 minutes (12 hours for kitchen), and today the 4-second polling is what keeps a cashier signed in all shift. Without this, live updates would sign the cashier out every 5 minutes. The heartbeat touches the session through the existing throttled `authenticateToken` (at most one write per 30 s). Closing the screen still starts the idle clock, exactly as now.
+- **The stream keeps the sign-in alive, as polling does today.** Idle sign-out is 5 minutes (12 hours for kitchen), and today the 4-second polling is what keeps a cashier signed in all shift. Without this, live updates would sign the cashier out every 5 minutes. The screen sends `POST /api/v1/live/ping` about once a minute, and that ping, through the usual guard and the throttled `authenticateToken`, is what refreshes the session. The heartbeat only checks the session and does not refresh it, so a phone that vanishes without closing its connection is still signed out at the idle limit (23.7). Closing the screen still starts the idle clock, exactly as now.
 - **Signing out reaches open screens within seconds.** Each heartbeat, and each `staff` change, re-checks the session. If it is gone (sign-out elsewhere, deactivated, deleted, expired), the stream sends `signed_out` and closes, and the page shows its sign-in screen. This keeps the promise on the admin page that deactivating someone logs them out within seconds.
 
 **Limits.** At most 4 open streams per session and 100 per process; extras get `429`, and that tab falls back to polling. This keeps a runaway tab loop from exhausting the server. Browsers allow only 6 HTTP/1.1 connections per site, so one stream per tab, never one per topic.
@@ -1240,7 +1240,7 @@ All three accepted by the owner on 2026-12-23.
 
 | # | Question | Decision |
 |---|---|---|
-| D1 | Should an open screen keep the person signed in, as polling does today? | **Yes.** Otherwise cashiers are signed out every 5 minutes. |
+| D1 | Should an open screen keep the person signed in, as polling does today? | **Yes.** Otherwise cashiers are signed out every 5 minutes. On 2026-12-23 the owner also chose that the page, not the heartbeat, keeps the session alive: a ping about once a minute (23.7). |
 | D2 | Should a hidden or backgrounded tab stay live and play alerts? | **Yes.** Today such a tab can lag by up to a minute. |
 | D3 | Should there be a slow safety refresh (for example every 60 s) even while live? | **No.** Version numbers on every reconnect already cover missed events, and the phase's done-when says no polling while live. |
 
@@ -1295,7 +1295,7 @@ Which read listens to what: orders: `orders`, `settings`; completed and recently
 
 ### 23.5 Not verified, and known consequences
 
-- **A device that vanishes stays signed in longer than it did with polling.** The server's heartbeat refreshes the session (D1), and it cannot tell that a phone lost Wi-Fi or went to sleep without closing the connection until the operating system gives up on it, which can take many minutes. A locked phone that keeps its connection open stays signed in. With polling, the idle clock started as soon as the requests stopped. Test on the real phones at go-live; if it matters, the fix is for the screen to confirm the heartbeat, which costs one small request per screen every few minutes.
+- ~~A device that vanishes stays signed in longer than it did with polling.~~ Fixed after the review: the page ping (23.7) refreshes the session, not the heartbeat.
 - No reverse proxy, HTTPS or HTTP/2 was in the way. Phones, the kitchen TV, sleep and Wi-Fi drops, and sounds from a hidden tab (D2) were not tried on real devices.
 - A full shift was not run. That the session outlives the idle limit is covered by a test with a fake clock (15 minutes against a 5 minute limit).
 - The "Recently served" drawer was not opened in the browser while live.
@@ -1306,5 +1306,17 @@ Which read listens to what: orders: `orders`, `settings`; completed and recently
 
 - **`next build` opened the real database.** The public menu page called `getAppContext()` before its first request-time call, so `next build` pre-rendered it and opened whatever `DATABASE_PATH` named, by default `data/origin.db`, and migrated it. Every build since phase 6 did this; the phase 7 build added `change_counters` and its triggers to the real database at 14:41. The data is unchanged: `verify-import` on a copy passes all 15 checks and 87 identical days. Fixed in `7bda288`: pages reach the database through `pageAppContext()` (`await connection()` first, as the Next docs advise for synchronous drivers), `getAppContext()` refuses to open a database while `next build` runs, and a test keeps pages off `getAppContext()`. A build with `DATABASE_PATH` pointing at an empty folder now leaves it empty.
 - In the browser on the dev copy: a cashier tab and the kitchen screen made no requests in 20 s while live; an order placed through `/api/v1/orders` appeared on the kitchen screen after 305 ms and on the cashier screen after 336 ms; stopping the server showed Reconnecting on both (and the kitchen's out-of-date banner); after a restart both went back to Live on their own.
-- Open decision for the owner (23.5, D1): a phone that vanishes without closing its connection keeps its session alive until the server's TCP stack gives up on it, which can be many minutes, because the heartbeat, not the page, refreshes the session.
+- The owner was asked (23.5, D1) about a phone that vanishes without closing its connection, which stayed signed in until the server's TCP stack gave up because the heartbeat refreshed the session. The owner chose the page ping: see 23.7.
 - Each phase 7 commit type-checks and passes on its own. One test failed once at `78d4cf1` during that check, which ran while other builds and test runs loaded the machine. It passed three reruns of that commit and five runs of the current suite; the failing test's name was not captured. Treat it as a suspected timing-sensitive test: if a suite run fails again, note the test name.
+
+### 23.7 The page ping (2026-12-23, after the review)
+
+- `POST /api/v1/live/ping` (endpoint name `live`, so the kitchen may call it; every role; same-origin check as every POST) answers `{ok: true, idle_seconds}`. The guard in front of it refreshes the session; the route itself does nothing else.
+- The stream's heartbeat and its `staff` re-check call `authenticateToken(app, token, { refresh: false })`: they still remove an expired session and send `signed_out`, but no longer count as activity. A heartbeat written into a dead connection succeeds until the server's TCP gives up, so it proves nothing about the screen.
+- `src/lib/live/keepalive.ts`, started by `LiveProvider` on the cashier and kitchen screens: the first ping a minute after the screen opens (its first reads have just refreshed the session), then every quarter of the idle limit, at most 60 s and at least 5 s, so a short `session_limit_seconds` still holds. It pings in a hidden tab too (D2), and again on `visibilitychange` and `online` if a ping is due, because timers stall while a device sleeps. A ping that finds the session gone goes through the api client, which reports the lost session once.
+- Result: a phone that leaves the Wi-Fi stops pinging and is signed out at the idle limit, as it was with polling. Its stream is closed at the first heartbeat after that. Closing the screen starts the idle clock, as before. The cost is one small POST per screen per minute.
+- Tests: `tests/unit/live-keepalive.test.ts` (interval, short limits, failures, wake after sleep, stop); `tests/unit/live-stream.test.ts` (the heartbeat does not refresh; a screen that only gets heartbeats is signed out after 5 minutes; a pinging one stays open for 15); `tests/contract/live.test.ts` (idle limit per role and setting, refresh past the limit, 401, `bad_origin`). 1,064 tests pass; type check, lint and build pass, and the build left `data/origin.db` untouched.
+- In the browser against a built server on the dev copy: the cashier screen's only request in its first minute after loading was one `POST live/ping` (200), and curl confirmed `idle_seconds: 300`, 401 without a session and `bad_origin` from another origin.
+- Noticed, not changed: when a screen opens, every read runs twice, once on mount and once when the first `versions` event arrives, because the client has seen no versions yet. That is five extra GETs per cashier screen load. Harmless, but the client could take the first event's versions as the baseline when its first reads are newer.
+- Not verified: real phones dropping Wi-Fi, and Chrome's throttling of timers in tabs hidden for a long time (it can delay a timer to once a minute, which still leaves a ping well inside the 5-minute limit).
+

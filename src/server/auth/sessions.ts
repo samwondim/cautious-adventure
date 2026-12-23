@@ -103,6 +103,15 @@ export interface Authenticated {
   sessionId: string;
 }
 
+export interface AuthenticateOptions {
+  /**
+   * False checks the session without counting it as activity: the live stream's heartbeat (PORT_PLAN.md 22.6) must
+   * not keep a screen signed in, or a phone that left the Wi-Fi without closing its connection would stay signed in
+   * until the server's TCP gave up. An expired session is still removed. Default true.
+   */
+  refresh?: boolean;
+}
+
 /**
  * Resolve the request's session. Returns null for no cookie, an unknown token,
  * an expired session, or an inactive or deleted account (their session is removed).
@@ -119,7 +128,7 @@ export function authenticate(app: AppContext, req: Request): Authenticated | nul
 }
 
 /** The same check for a token read some other way, for example from `cookies()` in a page or a Server Action. */
-export function authenticateToken(app: AppContext, token: string | null | undefined): Authenticated | null {
+export function authenticateToken(app: AppContext, token: string | null | undefined, { refresh = true }: AuthenticateOptions = {}): Authenticated | null {
   if (!isSessionToken(token)) return null;
   const id = hashToken(token);
   const { db } = app;
@@ -147,7 +156,7 @@ export function authenticateToken(app: AppContext, token: string | null | undefi
   }
 
   const sinceWrite = now.getTime() - Date.parse(row.lastSeenAt);
-  if (sinceWrite < 0 || sinceWrite >= Math.min(ACTIVITY_WRITE_INTERVAL_MS, idleMs / 10)) {
+  if (refresh && (sinceWrite < 0 || sinceWrite >= Math.min(ACTIVITY_WRITE_INTERVAL_MS, idleMs / 10))) {
     const stamp = now.toISOString();
     db.transaction((tx) => {
       tx.update(sessions)

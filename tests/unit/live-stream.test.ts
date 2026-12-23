@@ -2,7 +2,7 @@
 import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
 import { eq } from 'drizzle-orm';
 import { sessions, staff, type StaffRole } from '../../src/db/schema';
-import { createSession, hashToken } from '../../src/server/auth/sessions';
+import { authenticateToken, createSession, hashToken } from '../../src/server/auth/sessions';
 import { getHub, MAX_STREAMS, MAX_STREAMS_PER_SESSION } from '../../src/server/live/hub';
 import { allowedTopics, openLiveStream } from '../../src/server/live/stream';
 import { createTestApp, type TestApp } from '../helpers/app';
@@ -76,17 +76,42 @@ describe('openLiveStream', () => {
     expect(reader.take()).toEqual([{ event: 'versions', data: { requests: 1 } }]);
   });
 
-  it('sends a comment and a ping every 15 seconds and keeps the session alive past the idle limit', async () => {
+  it('sends a comment and a ping every 15 seconds, and checks the session without refreshing it', async () => {
     const who = signIn('Elias');
     const reader = connect(who)!;
     await pass(0);
     reader.take();
     const before = lastSeen(who)!;
-    for (let i = 0; i < 60; i++) await pass(15_000); // 15 minutes against a 5 minute limit
-    expect(reader.raw.filter((b) => b === ': heartbeat')).toHaveLength(60);
+    for (let i = 0; i < 4; i++) await pass(15_000);
+    expect(reader.raw.filter((b) => b === ': heartbeat')).toHaveLength(4);
+    expect(reader.take().every((e) => e.event === 'ping')).toBe(true);
+    expect(lastSeen(who)).toBe(before);
+  });
+
+  it('signs a screen out at the idle limit when nothing but the heartbeat is heard from it (22.6)', async () => {
+    const who = signIn('Elias');
+    const reader = connect(who)!;
+    await pass(0);
+    reader.take();
+    for (let i = 0; i < 20; i++) await pass(15_000); // 5 minutes: the limit itself still holds
+    expect(reader.closed).toBe(false);
+    await pass(15_000);
+    expect(reader.take().at(-1)).toEqual({ event: 'signed_out', data: {} });
+    expect(reader.closed).toBe(true);
+    expect(lastSeen(who)).toBeUndefined();
+  });
+
+  it('stays open past the idle limit while the screen keeps pinging', async () => {
+    const who = signIn('Elias');
+    const reader = connect(who)!;
+    await pass(0);
+    reader.take();
+    for (let i = 0; i < 60; i++) {
+      await pass(15_000); // 15 minutes against a 5 minute limit
+      if (i % 4 === 3) expect(authenticateToken(app, who.token)).not.toBeNull(); // what `POST live/ping` does each minute
+    }
     expect(reader.take().every((e) => e.event === 'ping')).toBe(true);
     expect(reader.closed).toBe(false);
-    expect(Date.parse(lastSeen(who)!)).toBeGreaterThan(Date.parse(before));
   });
 
   it('says signed_out and closes at the next heartbeat after the session is deleted elsewhere', async () => {

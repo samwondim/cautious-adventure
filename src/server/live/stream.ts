@@ -8,8 +8,9 @@
  *   event: signed_out                                    the session is gone; the stream closes
  *
  * The heartbeat also goes out as a `ping` event because a comment is invisible to `EventSource`, and the screen needs
- * to notice a dead link. Each heartbeat and each change of the staff table checks the session again with the
- * throttled `authenticateToken`, which keeps an open screen signed in as polling did (decision D1).
+ * to notice a dead link. Each heartbeat and each change of the staff table checks the session again, without counting
+ * that as activity: the screen's own `POST live/ping` keeps it signed in (PORT_PLAN.md 22.6). A heartbeat written into
+ * a dead connection still succeeds until the server's TCP gives up, so it must not prove the screen is there.
  */
 import type { StaffRole } from '../../db/schema';
 import { LIVE_TOPICS, type LiveTopic, type TopicVersions } from '../../lib/live/topics';
@@ -84,7 +85,7 @@ export function openLiveStream({ app, token, sessionId, role, topics, signal }: 
   function stillSignedIn(): boolean {
     let session;
     try {
-      session = authenticateToken(app, token);
+      session = authenticateToken(app, token, { refresh: false });
     } catch (err) {
       // A busy database must not sign the screen out; the next check decides.
       console.error('live session check failed:', err instanceof Error ? err.message : 'unknown error');
