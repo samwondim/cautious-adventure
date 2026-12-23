@@ -85,7 +85,11 @@ export function OrderBuilder({
         {customNote && customItems.length > 0 && <p className="mt-2 text-xs text-muted">{customNote}</p>}
       </div>
 
-      <aside className="min-w-0 self-start min-[900px]:sticky min-[900px]:top-0" aria-label="Cart">
+      <aside
+        // On a phone the cart stays at the bottom of the dialog, so the total and the submit button are always in reach.
+        className="min-w-0 self-start max-[899px]:sticky max-[899px]:-bottom-6 max-[899px]:z-10 max-[899px]:-mx-6 max-[899px]:max-h-[48dvh] max-[899px]:self-stretch max-[899px]:overflow-y-auto max-[899px]:border-t max-[899px]:border-line max-[899px]:bg-card max-[899px]:px-6 max-[899px]:pt-3 max-[899px]:pb-5 min-[900px]:sticky min-[900px]:top-0"
+        aria-label="Cart"
+      >
         <ul className="grid gap-1.5">
           {cart.length === 0 && <li className="text-sm text-muted">No items added yet.</li>}
           {cart.map((l) => (
