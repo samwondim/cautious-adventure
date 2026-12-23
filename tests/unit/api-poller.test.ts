@@ -87,3 +87,94 @@ describe('createPoller', () => {
     expect(results).toEqual([]);
   });
 });
+
+describe('createPoller with the live stream', () => {
+  it('runs no timer while live, and polls again within one interval when the stream drops', async () => {
+    const { poller, fetch } = setup();
+    poller.setLive(true);
+    poller.start();
+    await vi.advanceTimersByTimeAsync(60_000);
+    expect(fetch).toHaveBeenCalledTimes(1);
+    expect(vi.getTimerCount()).toBe(0);
+    poller.setLive(false);
+    await vi.advanceTimersByTimeAsync(3000);
+    expect(fetch).toHaveBeenCalledTimes(2);
+    poller.setLive(true);
+    await vi.advanceTimersByTimeAsync(60_000);
+    expect(fetch).toHaveBeenCalledTimes(2);
+    poller.stop();
+  });
+
+  it('fetches when told the data changed, but not after stop', async () => {
+    const { poller, fetch } = setup();
+    poller.setLive(true);
+    poller.start();
+    await vi.advanceTimersByTimeAsync(0);
+    poller.notify();
+    await vi.advanceTimersByTimeAsync(0);
+    expect(fetch).toHaveBeenCalledTimes(2);
+    poller.stop();
+    poller.notify();
+    expect(fetch).toHaveBeenCalledTimes(2);
+  });
+
+  it('runs one more fetch for changes and refreshes that arrive during a fetch', async () => {
+    const releases: (() => void)[] = [];
+    let n = 0;
+    const results: number[] = [];
+    const fetch = vi.fn(() => new Promise<number>((resolve) => releases.push(() => resolve(++n))));
+    const poller = createPoller({ fetch, onResult: (r: number) => results.push(r), intervalMs: 1000 });
+    poller.setLive(true);
+    poller.start();
+    poller.notify();
+    poller.notify();
+    let refreshed = false;
+    void poller.refresh().then(() => (refreshed = true));
+    expect(fetch).toHaveBeenCalledTimes(1);
+    releases[0]!();
+    await vi.advanceTimersByTimeAsync(0);
+    expect(fetch).toHaveBeenCalledTimes(2);
+    expect(refreshed).toBe(false); // the running fetch may have read before the save
+    releases[1]!();
+    await vi.advanceTimersByTimeAsync(0);
+    expect(refreshed).toBe(true);
+    expect(results).toEqual([1, 2]);
+    expect(fetch).toHaveBeenCalledTimes(2);
+    poller.stop();
+  });
+
+  it('holds a change while paused and fetches it on resume', async () => {
+    let paused = false;
+    const { poller, fetch } = setup({ paused: () => paused });
+    poller.setLive(true);
+    poller.start();
+    await vi.advanceTimersByTimeAsync(0);
+    paused = true;
+    poller.notify();
+    poller.resume();
+    expect(fetch).toHaveBeenCalledTimes(1);
+    paused = false;
+    poller.resume();
+    await vi.advanceTimersByTimeAsync(0);
+    expect(fetch).toHaveBeenCalledTimes(2);
+    poller.resume();
+    expect(fetch).toHaveBeenCalledTimes(2);
+    poller.stop();
+  });
+
+  it('tries a failed fetch again while live, until one works', async () => {
+    const answers = ['bad', 'bad', 'good', 'good'];
+    const fetch = vi.fn(async () => answers.shift()!);
+    const poller = createPoller({ fetch, onResult: () => undefined, intervalMs: 3000, failed: (r) => r === 'bad' });
+    poller.setLive(true);
+    poller.start();
+    await vi.advanceTimersByTimeAsync(0);
+    await vi.advanceTimersByTimeAsync(3000);
+    expect(fetch).toHaveBeenCalledTimes(2);
+    await vi.advanceTimersByTimeAsync(3000);
+    expect(fetch).toHaveBeenCalledTimes(3);
+    await vi.advanceTimersByTimeAsync(30_000);
+    expect(fetch).toHaveBeenCalledTimes(3);
+    poller.stop();
+  });
+});
