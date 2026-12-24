@@ -1338,3 +1338,25 @@ Which read listens to what: orders: `orders`, `settings`; completed and recently
 - Data stays out of git: `data/`, `storage/`, `deploy/letsencrypt/`, `deploy/certbot-www/` and `.env` are ignored.
 - **Not verified here:** Docker is not installed on this Mac, so the image has not been built and the compose stack, certificate issue and nginx config have not been run. The Next build and all 1,075 tests pass. The first run on the server is the test.
 - Open for the owner: the domain name, the certificate email, snapshot retention (each snapshot is about 43 MB), and whether the second disk is a second physical disk or another machine.
+
+---
+
+## 25. Phase 9a: move the database to Postgres (planned 2026-12-24)
+
+**Why.** The owner wants Postgres, and the VPS is a cloud host, which section 1 already names as the case that needs a database other than SQLite. The data stays on the server: a Postgres container in `docker-compose.yml` with its data folder under `/srv/origin`.
+
+**Decisions (owner, 2026-12-24).** Postgres runs as a container on the VPS, not a managed service. The app stays one process.
+
+**Scope.** 164 synchronous call sites in 34 files and 21 transactions become asynchronous. `schema.ts` moves to `pg-core`. Migration `0000` and `0001` are rewritten for Postgres, and the change-counter triggers become PL/pgSQL functions. The `.db` backup copy becomes `pg_dump`. The import, verify, reset and bootstrap scripts, and 51 test files that use an in-memory database, move to a real Postgres.
+
+**Work order.** Each step builds, type-checks and passes its tests on its own.
+1. Local Postgres for tests (needs the owner's OK to install: Docker or Homebrew). Test helpers start a fresh schema per test file.
+2. Schema and migrations for Postgres, with the change-counter triggers.
+3. Async data layer: every query and transaction awaited, `openDb` and `migrateDb` async.
+4. Live watcher reads the counters asynchronously, with the same 250 ms interval and the same version logic.
+5. Backups: `pg_dump` in place of `VACUUM INTO`, same file names and `backups` rows; the legacy JSON stays as it is.
+6. Import, verify, reset and bootstrap scripts on Postgres. The real-data check must still show 15 passing checks and 87 days identical to the legacy totals.
+7. Compose: a `postgres` service, `DATABASE_URL` in `.env`, the app waits for the database to be healthy, and `backup.sh` runs `pg_dump`.
+8. Runbook (`DEPLOY.md`) updated for Postgres; the SQLite-specific steps removed.
+
+**Done when.** All tests pass on Postgres; the real-data check passes on a copy of the snapshot; the compose stack starts with Postgres as the only database.
