@@ -1380,3 +1380,5 @@ Which read listens to what: orders: `orders`, `settings`; completed and recently
 **Checks run.** Type check, lint, build and the tests on PostgreSQL 14.19. On a copy of the data in `origin_dev`: `db:import` and `db:verify` pass all 15 checks with 87 identical days; `scripts/live-check.ts` passes on a built server; every page and export answers; a full dump restores.
 
 **Not verified.** Docker is not installed on this Mac: the image, the compose stack, the postgres service and the `DEPLOY.md` commands have not been run.
+
+**Review (2026-12-24).** Rerun independently: type check, lint, build, 1,092 tests, `scripts/live-check.ts` (changes heard after about 237 ms) and every staff page on a built server. A type-aware lint found no unawaited promise in server code. Found and fixed: `import/`, where `DEPLOY.md` puts the snapshot (PIN hashes, scan key) and the receipt photos, was ignored by neither git nor the image build, so `docker compose up --build` would have copied it into the image. `tests/unit/deploy-ignores.test.ts` guards this.

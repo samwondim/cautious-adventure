@@ -5,6 +5,9 @@ data
 storage
 # The database folder is private to the postgres container and must not be sent to the build.
 postgres-data
+# The snapshot and photos waiting to be imported: PIN hashes and the scan key must not end up in an image.
+import
+deploy/certbot-www
 .claude
 .env*
 *.tsbuildinfo

@@ -11,6 +11,8 @@ data/
 storage/
 # The Postgres data folder of the server stack.
 postgres-data/
+# The snapshot and photos copied to the server for the import (DEPLOY.md section 4): PIN hashes and the scan key.
+/import/
 
 # Certificates and the certificate challenge folder on the server (deploy/).
 deploy/letsencrypt/
