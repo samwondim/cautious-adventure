@@ -10,3 +10,9 @@ export function queryString(values: Record<string, string | number | null | unde
   const text = params.toString();
   return text ? `?${text}` : '';
 }
+
+/** A record id from the address bar, or null for anything that is not a positive whole number. */
+export function idParam(value: string | string[] | undefined | null): number | null {
+  const text = param(value ?? undefined);
+  return /^[1-9]\d{0,9}$/.test(text) ? Number(text) : null;
+}

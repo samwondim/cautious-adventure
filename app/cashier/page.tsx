@@ -2,6 +2,7 @@ import { cookies } from 'next/headers';
 import type { Metadata } from 'next';
 import { NotAllowed } from '@/components/shell/NotAllowed';
 import { CashierScreen } from '@/components/screens/cashier/CashierScreen';
+import { SearchProvider } from '@/components/search/SearchProvider';
 import { addisToday } from '@/lib/screens/report-range';
 import { THEME_COOKIE, parseTheme } from '@/lib/theme';
 import { getPageStaff } from '@/server/auth/page';
@@ -23,5 +24,9 @@ export default async function CashierPage() {
   const app = await pageAppContext();
   const { staff } = access;
   const theme = parseTheme((await cookies()).get(THEME_COOKIE)?.value);
-  return <CashierScreen staff={{ id: staff.id, name: staff.name, role: staff.role as 'admin' | 'cashier' | 'waitress' }} config={await configV1(app)} theme={theme} today={addisToday(app.now())} />;
+  return (
+    <SearchProvider role={staff.role}>
+      <CashierScreen staff={{ id: staff.id, name: staff.name, role: staff.role as 'admin' | 'cashier' | 'waitress' }} config={await configV1(app)} theme={theme} today={addisToday(app.now())} />
+    </SearchProvider>
+  );
 }

@@ -4,7 +4,6 @@ import { cookies } from 'next/headers';
 import type { ReactNode } from 'react';
 import { ThemeBootstrap } from '@/components/shell/ThemeBootstrap';
 import { Toaster } from '@/components/ui/sonner';
-import { TooltipProvider } from '@/components/ui/tooltip';
 import { THEME_COOKIE, parseTheme } from '@/lib/theme';
 import './globals.css';
 
@@ -29,7 +28,7 @@ export default async function RootLayout({ children }: { children: ReactNode }) 
     <html lang="en" data-theme={theme} className={oswald.variable} suppressHydrationWarning>
       <head>{saved === undefined && <ThemeBootstrap />}</head>
       <body>
-        <TooltipProvider delayDuration={200}>{children}</TooltipProvider>
+        {children}
         <Toaster theme={theme} />
       </body>
     </html>

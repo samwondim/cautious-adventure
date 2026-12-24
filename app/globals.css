@@ -5,6 +5,19 @@
 /* Dark is the default; the theme cookie decides which one the server renders. */
 @custom-variant dark (&:where([data-theme='dark'], [data-theme='dark'] *));
 
+/* Inside the sidebar while it is an icon rail: collapsed, or with no saved choice below 1280px, and not opened over
+   the page (PORT_PLAN.md 18.3.1; the same width as SIDEBAR_WIDE_QUERY in src/lib/sidebar.ts). */
+@custom-variant sidebar-rail {
+  &:where([data-sidebar='collapsed']:not([data-peek]) *) {
+    @slot;
+  }
+  @media (width < 1280px) {
+    &:where([data-sidebar='auto']:not([data-peek]) *) {
+      @slot;
+    }
+  }
+}
+
 @layer base {
   html {
     background: var(--bg);

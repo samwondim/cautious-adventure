@@ -8,6 +8,7 @@ import { PageHeader } from '@/components/origin/PageHeader';
 import { PrintButton } from '@/components/origin/PrintButton';
 import { RangeFilter } from '@/components/origin/RangeFilter';
 import { SectionTitle } from '@/components/origin/SectionTitle';
+import { ScrollIntoView } from '@/components/shell/ScrollIntoView';
 import { Button } from '@/components/ui/button';
 import { Card, CardHeader, CardTitle } from '@/components/ui/card';
 import { errorMessage } from '@/lib/error-messages';
@@ -24,6 +25,14 @@ export function DailyReportView({ report, error }: { report: DailyReport; error:
   const csvHref = `/api/export_csv.php${queryString({ start: range.start, end: range.end })}`;
   const hrefFor = (extra: Record<string, string | number | null>) => `${base}${queryString({ start: range.start, end: range.end, ...extra })}`;
   const completed = report.completed;
+  const focus = report.focus;
+  // The row the page was opened for, marked in whichever of the two order lists holds it.
+  const rowAttrs = (list: 'completed' | 'cancelled') => (r: { id: number }) => ({
+    'data-order-id': `${list}-${r.id}`,
+    'aria-current': focus?.list === list && focus.orderId === r.id ? 'true' : undefined,
+  });
+  const rowClassName = (list: 'completed' | 'cancelled') => (r: { id: number }) =>
+    focus?.list === list && focus.orderId === r.id ? 'bg-hover outline-2 -outline-offset-2 outline-accent' : undefined;
 
   const columns: Column<CompletedRow>[] = [
     { key: 'time', header: 'Time', render: (r) => <span className="tabular-nums">{range.days === 1 ? formatTime(r.completedAt) : formatDateTime(r.completedAt)}</span> },
@@ -56,6 +65,14 @@ export function DailyReportView({ report, error }: { report: DailyReport; error:
         }
       />
       <RangeFilter action={base} start={range.start} end={range.end} error={error ? errorMessage(error) : null} />
+      {focus &&
+        (focus.list ? (
+          <ScrollIntoView selector={`[data-order-id="${focus.list}-${focus.orderId}"]`} />
+        ) : (
+          <p role="status" className="mb-4 rounded-control border border-warn-line bg-warn-bg px-3 py-2 text-[13px] text-warn-ink">
+            Order #{focus.orderId} is not in this report.
+          </p>
+        ))}
 
       <MetricGrid>
         <MetricCard label="Orders" value={formatCount(totals.orders)} trend={trendOf(totals.orders, previous.totals.orders, label)} />
@@ -139,6 +156,8 @@ export function DailyReportView({ report, error }: { report: DailyReport; error:
         columns={columns}
         rows={completed.rows}
         rowKey={(r) => r.id}
+        rowAttrs={rowAttrs('completed')}
+        rowClassName={rowClassName('completed')}
         empty={{ message: completed.method ? `No orders were paid with ${completed.method} in this range.` : 'No completed orders in this range.', clearHref: completed.method ? hrefFor({}) : undefined }}
       />
       {completed.pageCount > 1 && (
@@ -172,6 +191,8 @@ export function DailyReportView({ report, error }: { report: DailyReport; error:
         ]}
         rows={report.cancelled.rows}
         rowKey={(r) => r.id}
+        rowAttrs={rowAttrs('cancelled')}
+        rowClassName={rowClassName('cancelled')}
         empty={{ message: 'No rejected orders in this range.' }}
       />
 

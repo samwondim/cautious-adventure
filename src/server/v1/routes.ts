@@ -11,6 +11,7 @@ import { deleteMenuItem, saveMenuItem, setKdsSettings, toggleStock, togglePublic
 import { addItemsToOrder, completeOrder, placeManualOrder, reduceItemQuantity, rejectOrder, removeOrderItem } from '../domain/order-writes';
 import { listCompletedToday } from '../domain/orders';
 import { openReceiptImage } from '../domain/receipt-files';
+import { searchAll } from '../domain/search';
 import { submitReceipts, uploadReceipt } from '../domain/receipt-writes';
 import { clearRequest, listOpenRequests, listWaiters } from '../domain/requests';
 import { masterReset } from '../domain/reset';
@@ -49,6 +50,9 @@ export const v1Routes: readonly V1Route[] = [
   route({ method: 'GET', path: 'kds/orders', endpoint: 'kds_orders', roles: KITCHEN_SCREEN, topics: ['orders', 'menu'], run: async ({ app }) => ({ orders: await listKitchenOrders(app) }) }),
   route({ method: 'GET', path: 'kds/recent', endpoint: 'kds_recent', roles: KITCHEN_SCREEN, topics: ['orders'], run: async ({ app }) => ({ orders: await listRecentlyReady(app) }) }),
   route({ method: 'GET', path: 'settings/no-receipt-names', endpoint: 'no_receipt_names', roles: ALL_SCREEN, run: async ({ app }) => ({ names: await readNoReceiptNames(app.db) }) }),
+
+  // ---- global search: each group of the answer is kept to its roles inside (section 27) ----
+  route({ method: 'GET', path: 'search', endpoint: 'search', roles: STAFF_DESK, run: ({ app, staff, query }) => searchAll(app, staff, query.get('q') ?? '') }),
 
   // ---- orders ----
   route({

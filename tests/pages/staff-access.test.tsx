@@ -253,3 +253,13 @@ describe('staff Server Actions: what they do', () => {
     return [...request.cookies];
   }
 });
+
+describe('/admin/staff opened on one person (from the global search)', () => {
+  it('marks their row, and ignores a bad or unknown id', async () => {
+    await signInAs(app, 'Boss', 'admin');
+    const id = await app.addStaff({ name: 'Sara', role: 'waitress' });
+    const page = async (staff: string) => html(await StaffAccessPage({ searchParams: Promise.resolve({ staff }) }));
+    expect(/<tr[^>]*aria-current="true"[^>]*>/.exec(await page(String(id)))?.[0]).toContain(`data-staff-id="${id}"`);
+    for (const bad of ['abc', '999999']) expect(await page(bad)).not.toMatch(/<tr[^>]*aria-current/);
+  });
+});

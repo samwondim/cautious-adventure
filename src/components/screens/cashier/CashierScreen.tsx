@@ -1,8 +1,11 @@
 'use client';
 
 import { BarChart3, ChefHat, FileText, LogOut, Plus, Receipt, Settings2, ShieldCheck, Users, UtensilsCrossed, Ban, UserPlus, Download } from 'lucide-react';
+import { useSearchParams } from 'next/navigation';
 import { useCallback, useEffect, useRef, useState } from 'react';
 import { notify } from '@/components/origin/notify';
+import { SearchIconButton } from '@/components/search/SearchButton';
+import { useSearch } from '@/components/search/SearchProvider';
 import { ThemeToggle } from '@/components/shell/ThemeToggle';
 import { Button } from '@/components/ui/button';
 import { Input } from '@/components/ui/input';
@@ -13,6 +16,7 @@ import { ERROR_MESSAGES, failureMessage } from '@/lib/error-messages';
 import { emptyMemory, enqueueReceipts, nextReceiptPopup, onCompleted, onOrders, type AlertMemory } from '@/lib/screens/alerts';
 import { LiveProvider } from '@/lib/live/provider';
 import { LIVE_TOPICS } from '@/lib/live/topics';
+import { idParam } from '@/lib/query';
 import { csvUrl, dailyReportUrl, rangeProblem, reportRange } from '@/lib/screens/report-range';
 import { rejectSecondsLeft } from '@/lib/screens/reject-window';
 import type { Theme } from '@/lib/theme';
@@ -44,7 +48,7 @@ type Modal =
   | { kind: 'addItem'; orderId: number; tableNo: string }
   | { kind: 'payment'; order: ApiOrder }
   | { kind: 'reject'; orderId: number; tableNo: string }
-  | { kind: 'menu' }
+  | { kind: 'menu'; itemId?: number }
   | { kind: 'noReceipt' }
   | { kind: 'reset' };
 
@@ -91,6 +95,9 @@ function CashierBoard({ staff, config, theme, today }: CashierProps) {
   const queueRef = useRef<number[]>([]);
   const memory = useRef<AlertMemory>(emptyMemory);
   const processQueueRef = useRef<() => void>(() => undefined);
+  const searching = useSearch()?.open ?? false;
+  const searchingRef = useRef(false);
+  const menuParam = useSearchParams()?.get('menu') ?? null;
 
   const setModal = useCallback((m: Modal | null) => {
     modalRef.current = m;
@@ -116,13 +123,33 @@ function CashierBoard({ staff, config, theme, today }: CashierProps) {
   useEffect(() => {
     processQueueRef.current = () => {
       if (isWaitress || !queueRef.current.length) return;
-      if (modalRef.current !== null || confirmRef.current !== null) return; // never interrupt something the cashier is doing
+      // never interrupt something the cashier is doing
+      if (modalRef.current !== null || confirmRef.current !== null || searchingRef.current) return;
       const next = nextReceiptPopup(queueRef.current, ordersRef.current);
       queueRef.current = next.queue;
       const order = next.open === null ? undefined : ordersRef.current.find((o) => o.id === next.open);
       if (order) setModal({ kind: 'payment', order });
     };
   }, [isWaitress, setModal]);
+
+  // A receipt held back while the search was open pops up after it closes.
+  useEffect(() => {
+    const was = searchingRef.current;
+    searchingRef.current = searching;
+    if (was && !searching) afterClose();
+  }, [searching, afterClose]);
+
+  // `?menu=12`, from the global search: the menu manager on that item. The address is cleared at once, so a reload
+  // does not reopen it and the same search result works again.
+  useEffect(() => {
+    if (menuParam === null) return;
+    const open = setTimeout(() => {
+      const itemId = idParam(menuParam);
+      if (isAdmin && itemId !== null && modalRef.current === null && confirmRef.current === null) setModal({ kind: 'menu', itemId });
+      window.history.replaceState(null, '', window.location.pathname);
+    }, 0);
+    return () => clearTimeout(open);
+  }, [menuParam, isAdmin, setModal]);
 
   const ordersPoll = usePolled(() => apiGet<OrdersResponse>('orders'), POLL.orders, {
     topics: ['orders', 'settings'],
@@ -224,6 +251,7 @@ function CashierBoard({ staff, config, theme, today }: CashierProps) {
           </div>
           <div className="flex items-center gap-2">
             <SoundButton sound={sound} label="Activate notifications" activeLabel="Notifications active" />
+            <SearchIconButton variant="outline" />
             <ThemeToggle initial={theme} />
             <form action={logoutAction}>
               <Button type="submit" variant="outline" size="icon" className="size-11" aria-label="Sign out">
@@ -362,7 +390,7 @@ function CashierBoard({ staff, config, theme, today }: CashierProps) {
       {modal?.kind === 'addItem' && <AddItemDialog orderId={modal.orderId} tableNo={modal.tableNo} menu={menu} customItems={config.custom_items} onClose={closeModal} onAdded={refreshOrders} />}
       {modal?.kind === 'payment' && <PaymentDialog key={modal.order.id} order={modal.order} orders={board?.orders ?? []} role={role} staffName={staff.name} config={config} onClose={closeModal} onDone={refreshOrders} />}
       {modal?.kind === 'reject' && <RejectPinDialog orderId={modal.orderId} tableNo={modal.tableNo} windowSeconds={config.reject_window_seconds} onClose={closeModal} onDone={refreshOrders} />}
-      {modal?.kind === 'menu' && <MenuManagerDialog menu={menu} onClose={closeModal} onChanged={() => void menuPoll.refresh()} />}
+      {modal?.kind === 'menu' && <MenuManagerDialog menu={menu} itemId={modal.itemId} onClose={closeModal} onChanged={() => void menuPoll.refresh()} />}
       {modal?.kind === 'noReceipt' && <NoReceiptNamesDialog onClose={closeModal} onSaved={refreshOrders} />}
       {modal?.kind === 'reset' && <MasterResetDialog onClose={closeModal} />}
 

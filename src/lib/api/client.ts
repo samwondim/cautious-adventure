@@ -10,8 +10,12 @@ const BASE = '/api/v1/';
 
 type Body = unknown | FormData;
 
-export async function apiRequest<T extends object = object>(method: 'GET' | 'POST', path: string, body?: Body, timeoutMs = API_TIMEOUT_MS): Promise<ApiResult<T>> {
+/** `signal` lets the caller give up early (a newer search replaces an older one). */
+export async function apiRequest<T extends object = object>(method: 'GET' | 'POST', path: string, body?: Body, timeoutMs = API_TIMEOUT_MS, signal?: AbortSignal): Promise<ApiResult<T>> {
   const ctrl = new AbortController();
+  const abort = () => ctrl.abort();
+  if (signal?.aborted) abort();
+  signal?.addEventListener('abort', abort);
   const timer = setTimeout(() => ctrl.abort(), timeoutMs);
   try {
     const init: RequestInit = { method, signal: ctrl.signal, credentials: 'same-origin' };
@@ -37,10 +41,11 @@ export async function apiRequest<T extends object = object>(method: 'GET' | 'POS
     return { ok: false, error: 'network_error' };
   } finally {
     clearTimeout(timer);
+    signal?.removeEventListener('abort', abort);
   }
 }
 
-export const apiGet = <T extends object = object>(path: string): Promise<ApiResult<T>> => apiRequest<T>('GET', path);
+export const apiGet = <T extends object = object>(path: string, signal?: AbortSignal): Promise<ApiResult<T>> => apiRequest<T>('GET', path, undefined, API_TIMEOUT_MS, signal);
 export const apiPost = <T extends object = object>(path: string, body?: Body): Promise<ApiResult<T>> => apiRequest<T>('POST', path, body);
 
 let lostHandler: (() => void) | null = null;

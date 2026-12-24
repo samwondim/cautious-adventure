@@ -676,7 +676,7 @@ Source: the Omniversity Admin guidelines (2026-12-21), adapted to Origin. We tak
 #### 18.3.1 Principles we adopt
 
 1. **One goal per page.** The page header names it and at most one primary button does it. Examples: the daily report's goal is "how did this day go", and its primary action is **Download CSV**; on Staff and access it is **Add staff**. Anything else is an outline button or sits in a row menu.
-2. **A fixed spine.** A left sidebar holds navigation, the signed-in person and the theme switch, so pages never repeat them. Groups: **Reports** (Daily, Kitchen, Receipts), **People** (Staff and access), **System** (Backups, QR codes), and at the bottom **Open cashier** and **Open kitchen screen**. It shows only what the role may open: a cashier sees Daily and Open cashier. 232px wide, a 64px icon rail below 1280px, and a drawer (shadcn sheet) below 900px, since the restaurant uses tablets.
+2. **A fixed spine** (changed by the owner on 2026-12-24: the sidebar is collapsible and opens on hover, section 27). A left sidebar holds navigation, the signed-in person and the theme switch, so pages never repeat them. Groups: **Reports** (Daily, Kitchen, Receipts), **People** (Staff and access), **System** (Backups, QR codes), and at the bottom **Open cashier** and **Open kitchen screen**. It shows only what the role may open: a cashier sees Daily and Open cashier. From 900px up it is pinned open (232px) or collapsed to a 64px icon rail that opens over the page on hover or keyboard focus; one button switches, the choice is kept in a cookie, and with no choice saved it is open from 1280px and a rail below. Below 900px it is a drawer (shadcn sheet), since the restaurant uses tablets.
 3. **Dense but calm.** Small type, quiet colour, 48px table rows (the guidelines' 52px trimmed slightly for tablets in landscape), 16px gutters, 1280px max content width. Brand tan appears only where something is interactive or selected, so the data stands out.
 4. **Show, then let them act.** Lists come with search and filters. Figures sit in metric cards. Quick choices (row actions, filters) open in a popover; anything consequential (add staff, reset PIN, rotate the QR key, delete) opens in a dialog that must be finished or cancelled.
 5. **Fast, honest feedback.** Reversible edits change the screen at once (`useOptimistic` with the Server Action) and roll back with an explanation if refused. Actions with real consequences show a busy button and wait for the server's verdict (section 18.3.5). A toast confirms; the screen never says "An error occurred".
@@ -744,7 +744,7 @@ Status triplets (`ok`/`ok-bg`/`ok-line` and so on) follow the guidelines' values
 
 #### 18.3.7 Not adopted
 
-- **Command palette (Ctrl+K):** the admin has seven pages; the sidebar is enough.
+- (Command palette: removed from this list. The owner changed the decision on 2026-12-24 and asked for a global search on Cmd+K and Ctrl+K, section 27.)
 - **Sparklines and chart cards:** no legacy page had charts. Change-vs-previous text gives the context without them; charts can come later if you ask.
 - **Bulk row selection:** no Origin list needs bulk actions except the login log, which already has "delete this view".
 - **The public menu** keeps Origin's own look (dark, tan, Oswald, photos). It takes only the foundations: type scale, contrast, focus, reduced motion and the writing rules. The admin layout and density rules are for staff pages.
@@ -1384,3 +1384,42 @@ Which read listens to what: orders: `orders`, `settings`; completed and recently
 **Not verified.** Docker is not installed on this Mac: the image, the compose stack, the postgres service and the `DEPLOY.md` commands have not been run.
 
 **Review (2026-12-24).** Rerun independently: type check, lint, build, 1,092 tests, `scripts/live-check.ts` (changes heard after about 237 ms) and every staff page on a built server. A type-aware lint found no unawaited promise in server code. Found and fixed: `import/`, where `DEPLOY.md` puts the snapshot (PIN hashes, scan key) and the receipt photos, was ignored by neither git nor the image build, so `docker compose up --build` would have copied it into the image. `tests/unit/deploy-ignores.test.ts` guards this.
+
+## 27. Collapsible sidebar and global search (2026-12-24)
+
+The owner reversed two decisions of section 18.3 on 2026-12-24.
+
+### 27.1 The sidebar
+
+- From 900px up: pinned open (232px, takes room) or collapsed (64px rail). The button at the bottom of the sidebar switches and is kept in the `origin_sidebar` cookie (`open` or `collapsed`), read on the server. With no cookie the width of the window decides (open from 1280px), in CSS, so the server render needs no guess.
+- Collapsed, a mouse resting on the rail for 100 ms opens the full sidebar over the page; it closes 200 ms after the pointer leaves. Keyboard focus (`:focus-visible`) opens it at once; Escape, or focus leaving, closes it. Touch and pen never open it. The timing and the rules are in `src/lib/sidebar.ts`.
+- Icons stay at the same place in both states and labels only fade, so nothing moves under the pointer. The footer is now one row each for the button, the person, the theme and sign out. The icon tooltips are gone, and with them `components/ui/tooltip.tsx`.
+- The drawer below 900px and printing are as before.
+
+### 27.2 The global search
+
+- Cmd+K or Ctrl+K opens and closes it (not with Alt or Shift; a Mac user typing in a field keeps Ctrl+K). The Windows key cannot be used: Windows keeps Win+K for itself. It does not open over another dialog.
+- Admin and cashier, on the staff pages and `/cashier`. Buttons in the sidebar, the mobile bar and the cashier header.
+- `GET /api/v1/search?q=` (`src/server/domain/search.ts`) answers at most five orders, staff and menu items. The server keeps each group to its roles. Pages are matched in the browser from the role's navigation.
+- An open order leads to `/cashier`; a completed or cancelled one to the daily report of its Addis day with `?order=<id>`, which the server turns into the right page and marks the row. A staff member leads to `/admin/staff?staff=<id>`; a menu item to `/cashier?menu=<id>`, the menu manager narrowed to it.
+
+### 27.3 Decisions beyond the brief
+
+- **Menu items are for the Super Admin only.** The cashier screen gives the menu manager to the admin alone (20.4 C3), although the endpoints also accept a cashier, so a cashier's result would lead nowhere.
+- An open order with no items, and a completed order with no completion time, are on no screen and are left out of the search.
+- A number matches an order number or a whole table label; `#number` means the order number; other text matches the start of a table label. One digit is enough for orders; names need two characters.
+- A receipt that arrives while the search is open on `/cashier` waits until it closes, as it does for any dialog.
+- Results open in the same tab, also from `/cashier`; Cmd or Ctrl with Enter or a click opens a new one.
+- No index was added: the queries read a few small tables, the largest about 13,000 orders, and a "contains" or case-blind match could not use an ordinary index.
+
+### 27.4 Checks run
+
+Type check, lint, the tests (PostgreSQL, `origin_test`) and the build. `EXPLAIN` of the order queries on `origin_dev`.
+
+### 27.5 Review and browser pass (2026-12-24)
+
+Rerun independently: type check, lint, tests and build. On a built server with the data in `origin_dev`, signed in as admin: collapsing, hover (the page does not move), keyboard focus and Escape, the default below 1280px, Cmd+K and Ctrl+K, no palette over an open dialog, the search at 375px and in both themes, and results that open an order (also on the last page of its day), a staff member and a menu item. The order query takes about 5 ms.
+
+**Not verified.** A real touch tablet, Windows and Linux, a screen reader, and the cashier role in a browser (its access is covered by the contract tests). In the `C` locale of the server database, case is ignored for ASCII letters only, so a name written in another alphabet must be typed as it is stored.
+
+**Found and fixed (older than this work).** Below 900px the navigation drawer stayed open over the page after a link in it was tapped, because the layout stays mounted between pages. A link now closes it (`MobileBar.tsx`).

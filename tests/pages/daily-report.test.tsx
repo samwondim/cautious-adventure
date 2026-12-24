@@ -2,7 +2,7 @@ import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
 import { createTestApp, type TestApp } from '../helpers/app';
 import { redirectOf, resetRequest } from '../helpers/next-headers-mock';
 import { html, signInAs, text } from '../helpers/pages';
-import { addCompletedOrder } from '../helpers/seed';
+import { addCompletedOrder, addOrder } from '../helpers/seed';
 
 vi.mock('next/headers', async () => (await import('../helpers/next-headers-mock')).nextHeadersMock);
 
@@ -111,5 +111,53 @@ describe('/reports/daily page', () => {
     await signInAs(app, 'Boss', 'admin');
     const markup = text(await render({ start: '2026-01-05', end: '2026-01-05' }));
     for (const line of ['No items were sold in this range.', 'No completed orders in this range.', 'No rejected orders in this range.', 'No removed items in this range.', 'No payments recorded in this range.']) expect(markup).toContain(line);
+  });
+});
+
+describe('/reports/daily opened on one order (from the global search)', () => {
+  // 150 orders a second apart: the oldest is on the second page of 100.
+  async function manyOrders(): Promise<{ oldest: number; newest: number }> {
+    const made: number[] = [];
+    for (let i = 0; i < 150; i++) {
+      made.push(await addCompletedOrder(app, { table: `T${i}`, completedAt: new Date(Date.parse(TODAY_NOON) + i * 1000).toISOString(), pay: [['Cash', 1000]] }));
+    }
+    return { oldest: made[0]!, newest: made.at(-1)! };
+  }
+  const marked = (markup: string) => /<tr[^>]*aria-current="true"[^>]*>/.exec(markup)?.[0] ?? '';
+
+  it('shows the page that holds it, with that row marked', async () => {
+    await signInAs(app, 'Boss', 'admin');
+    const { oldest, newest } = await manyOrders();
+    const later = await render({ order: String(oldest) });
+    expect(text(later)).toContain('Showing 101\u2013150 of 150');
+    expect(marked(later)).toContain(`data-order-id="completed-${oldest}"`);
+    // The order asked for wins over a page in the address.
+    const first = await render({ order: String(newest), page: '2' });
+    expect(text(first)).toContain('Showing 1\u2013100 of 150');
+    expect(marked(first)).toContain(`data-order-id="completed-${newest}"`);
+  });
+
+  it('marks a cancelled order in the rejected list', async () => {
+    await signInAs(app, 'Boss', 'admin');
+    const id = await addOrder(app, { status: 'cancelled' });
+    expect(marked(await render({ order: String(id) }))).toContain(`data-order-id="cancelled-${id}"`);
+  });
+
+  it('says so when the order is not in the report', async () => {
+    await signInAs(app, 'Boss', 'admin');
+    const markup = await render({ order: '999999' });
+    expect(text(markup)).toContain('Order #999999 is not in this report.');
+    expect(marked(markup)).toBe('');
+  });
+
+  it.each(['abc', '-1', '1.5', '0', '99999999999999999999', "1' OR 1=1"])('ignores the bad parameter %j', async (order) => {
+    await signInAs(app, 'Boss', 'admin');
+    const markup = await render({ order });
+    expect(text(markup)).toContain('Daily report');
+    expect(text(markup)).not.toContain('is not in this report');
+  });
+
+  it('keeps the order through sign-in', async () => {
+    expect(await redirectOf(() => render({ order: '7' }))).toBe('/login?next=%2Freports%2Fdaily%3Forder%3D7');
   });
 });

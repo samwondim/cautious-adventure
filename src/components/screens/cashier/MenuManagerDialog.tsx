@@ -1,7 +1,7 @@
 'use client';
 
 import { Flame, ImageIcon, Loader2, Pencil, Trash2 } from 'lucide-react';
-import { useEffect, useRef, useState } from 'react';
+import { useCallback, useEffect, useRef, useState } from 'react';
 import { ConfirmDialog } from '@/components/origin/ConfirmDialog';
 import { notify } from '@/components/origin/notify';
 import { Button } from '@/components/ui/button';
@@ -55,11 +55,13 @@ function ColorField({ value, label, onCommit }: { value: string; label: string; 
 }
 
 /** Menu manager (PORT_PLAN.md 20.4 C52 to C56): add, edit and delete items, and the stock, public and kitchen switches. */
-export function MenuManagerDialog({ menu, onClose, onChanged }: { menu: MenuResponse | null; onClose: () => void; onChanged: () => void }) {
+export function MenuManagerDialog({ menu, itemId, onClose, onChanged }: { menu: MenuResponse | null; itemId?: number; onClose: () => void; onChanged: () => void }) {
   const [form, setForm] = useState<Form>(blank);
   const [busy, setBusy] = useState(false);
   const [error, setError] = useState<string | null>(null);
   const [deleting, setDeleting] = useState<ApiMenuItem | null>(null);
+  /** The one item the list is narrowed to (opened from the global search), or null for all of them. */
+  const [onlyId, setOnlyId] = useState(itemId ?? null);
   const fileInput = useRef<HTMLInputElement | null>(null);
   const [preview, setPreview] = useState<string | null>(null);
   const previewRef = useRef<string | null>(null);
@@ -77,7 +79,12 @@ export function MenuManagerDialog({ menu, onClose, onChanged }: { menu: MenuResp
     [],
   );
 
-  const items = [...(menu?.items ?? [])].sort((a, b) => b.id - a.id);
+  const all = [...(menu?.items ?? [])].sort((a, b) => b.id - a.id);
+  const only = all.find((item) => item.id === onlyId);
+  // An item that has since been deleted leaves the whole list.
+  const items = only ? [only] : all;
+  // The list sits under the form: bring the searched item into view once it is there.
+  const reveal = useCallback((row: HTMLLIElement | null) => row?.scrollIntoView({ block: 'nearest' }), []);
   const shownPreview = form.file ? preview : form.currentImage;
 
   function reset() {
@@ -201,10 +208,19 @@ export function MenuManagerDialog({ menu, onClose, onChanged }: { menu: MenuResp
         </Button>
       </form>
 
+      {only && (
+        <p className="flex items-center justify-between gap-2 text-sm text-muted">
+          <span>Showing only {only.name}.</span>
+          <Button type="button" variant="link" size="sm" onClick={() => setOnlyId(null)}>
+            Show all items
+          </Button>
+        </p>
+      )}
+
       <ul className="max-h-[320px] overflow-y-auto border-t border-line-2" aria-label="Menu items">
         {menu === null && <li className="py-3 text-sm text-muted">Loading the menu.</li>}
         {items.map((item) => (
-          <li key={item.id} className="grid gap-2 border-b border-line-2 py-3" data-testid="menu-row">
+          <li key={item.id} ref={item.id === only?.id ? reveal : undefined} className="grid gap-2 border-b border-line-2 py-3" data-testid="menu-row">
             <div className="flex items-start gap-3">
               {item.image ? (
                 // eslint-disable-next-line @next/next/no-img-element -- a menu photo served by the app

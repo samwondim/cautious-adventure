@@ -49,6 +49,17 @@ describe('the api client', () => {
     expect(API_TIMEOUT_MS).toBe(8000);
   });
 
+  it('gives up when the caller aborts, before or during the request', async () => {
+    fetchMock.mockImplementation((_url: string, init: RequestInit) =>
+      new Promise((_, reject) => (init.signal!.aborted ? reject(new DOMException('aborted', 'AbortError')) : init.signal!.addEventListener('abort', () => reject(new DOMException('aborted', 'AbortError'))))),
+    );
+    const caller = new AbortController();
+    const pending = apiGet('search?q=ab', caller.signal);
+    caller.abort();
+    expect(await pending).toEqual({ ok: false, error: 'network_error' });
+    expect(await apiGet('search?q=ab', caller.signal)).toEqual({ ok: false, error: 'network_error' });
+  });
+
   it('reports a lost session once, however many calls fail', async () => {
     const lost = vi.fn();
     onSessionLost(lost);

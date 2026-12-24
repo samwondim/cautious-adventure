@@ -9,7 +9,7 @@
  *    their `created_at` is used.
  *  - Removed items are the `item_removed` and `qty_reduced` events of the range, by the day of the event.
  */
-import { and, asc, desc, eq, gte, inArray, lt, or, sql } from 'drizzle-orm';
+import { and, asc, desc, eq, gt, gte, inArray, lt, or, sql, type SQL } from 'drizzle-orm';
 import { orderEvents, orderItems, orders, staff, type StaffRole } from '../../../db/schema';
 import { readTransaction } from '../../../db/client';
 import type { AppContext } from '../../context';
@@ -69,6 +69,8 @@ export interface DailyReport {
     last: number;
     rows: CompletedRow[];
   };
+  /** The order the page was opened for, and the list that holds its row; `list` is null when neither does. */
+  focus: { orderId: number; list: 'completed' | 'cancelled' | null } | null;
   cancelled: { count: number; valueCents: number; rows: { id: number; placedAt: string; table: string; items: string[]; valueCents: number }[] };
   removed: { count: number; valueCents: number; rows: { id: number; at: string; table: string | null; item: string | null; quantity: number | null; valueCents: number; reason: string | null; staff: string | null }[] };
 }
@@ -99,12 +101,28 @@ async function itemsByOrder(db: Executor, ids: number[]): Promise<Map<number, st
   return map;
 }
 
-export async function dailyReport(app: AppContext, viewer: Viewer, range: DayRange, opts: { method?: string; page?: number } = {}): Promise<DailyReport> {
+export async function dailyReport(app: AppContext, viewer: Viewer, range: DayRange, opts: DailyOptions = {}): Promise<DailyReport> {
   if (!DAILY_ROLES.includes(viewer.role)) throw new DomainError('not_allowed');
   return readTransaction(app.db, (db) => buildDailyReport(db, range, opts));
 }
 
-async function buildDailyReport(db: Executor, range: DayRange, opts: { method?: string; page?: number }): Promise<DailyReport> {
+export interface DailyOptions {
+  method?: string;
+  page?: number;
+  /** Open the completed orders on the page that holds this one. */
+  orderId?: number | null;
+}
+
+/** The page of the completed orders (newest first) that holds the order, or null when the list does not have it. */
+async function pageOf(db: Executor, match: SQL | undefined, orderId: number): Promise<number | null> {
+  const found = (await db.select({ at: orders.completedAt }).from(orders).where(and(match, eq(orders.id, orderId))))[0];
+  if (!found?.at) return null;
+  const before = or(gt(orders.completedAt, found.at), and(eq(orders.completedAt, found.at), gt(orders.id, orderId)));
+  const ahead = (await db.select({ n: sql<number>`count(*)` }).from(orders).where(and(match, before)))[0]?.n ?? 0;
+  return Math.floor(ahead / COMPLETED_PAGE_SIZE) + 1;
+}
+
+async function buildDailyReport(db: Executor, range: DayRange, opts: DailyOptions): Promise<DailyReport> {
   const inRange = sql`status = 'completed' AND completed_at >= ${range.from} AND completed_at < ${range.until}`;
 
   const totals = await totalsFor(db, range);
@@ -150,7 +168,9 @@ async function buildDailyReport(db: Executor, range: DayRange, opts: { method?: 
     : totals.grandTotalCents;
 
   const pageCount = Math.max(1, Math.ceil(matchCount / COMPLETED_PAGE_SIZE));
-  const page = Math.min(Math.max(1, Math.trunc(opts.page ?? 1) || 1), pageCount);
+  const orderId = opts.orderId ?? null;
+  const orderPage = orderId === null ? null : await pageOf(db, match, orderId);
+  const page = orderPage ?? Math.min(Math.max(1, Math.trunc(opts.page ?? 1) || 1), pageCount);
   const rows = await db
     .select({ o: orders, color: staff.color })
     .from(orders)
@@ -204,8 +224,11 @@ async function buildDailyReport(db: Executor, range: DayRange, opts: { method?: 
     .orderBy(desc(orderEvents.at), desc(orderEvents.id))
     .limit(LIST_LIMIT);
 
+  const focusList = orderPage !== null ? 'completed' : cancelledRows.some((o) => o.id === orderId) ? 'cancelled' : null;
+
   return {
     range,
+    focus: orderId === null ? null : { orderId, list: focusList },
     totals,
     previous: { range: prevRange, totals: await totalsFor(db, prevRange) },
     byMethod,

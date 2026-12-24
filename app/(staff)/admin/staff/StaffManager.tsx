@@ -72,7 +72,7 @@ export function AddStaffButton() {
   );
 }
 
-export function StaffManager({ staff, currentId, palette }: { staff: StaffRow[]; currentId: number; palette: string[] }) {
+export function StaffManager({ staff, currentId, focusId, palette }: { staff: StaffRow[]; currentId: number; focusId: number | null; palette: string[] }) {
   const [rows, patch] = useOptimistic(staff, (state, p: Patch) => state.map((r) => (r.id === p.id ? { ...r, ...(p.name !== undefined ? { name: p.name } : {}), ...(p.color !== undefined ? { color: p.color } : {}) } : r)));
   const [, startTransition] = useTransition();
   const [pending, setPending] = useState<number | null>(null);
@@ -169,7 +169,8 @@ export function StaffManager({ staff, currentId, palette }: { staff: StaffRow[];
         columns={columns}
         rows={rows}
         rowKey={(r) => r.id}
-        rowClassName={(r) => cn(pending === r.id && 'opacity-50', flash === r.id && 'bg-err-bg')}
+        rowAttrs={(r) => ({ 'data-staff-id': String(r.id), 'aria-current': r.id === focusId ? 'true' : undefined })}
+        rowClassName={(r) => cn(r.id === focusId && 'bg-hover outline-2 -outline-offset-2 outline-accent', pending === r.id && 'opacity-50', flash === r.id && 'bg-err-bg')}
         empty={{ message: 'No staff accounts yet. Add the first one with Add staff.' }}
         maxHeight={false}
       />

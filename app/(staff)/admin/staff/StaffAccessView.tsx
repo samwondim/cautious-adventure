@@ -2,6 +2,7 @@ import { FilterGroup } from '@/components/origin/FilterGroup';
 import { MetricCard, MetricGrid } from '@/components/origin/MetricCard';
 import { PageHeader } from '@/components/origin/PageHeader';
 import { SectionTitle } from '@/components/origin/SectionTitle';
+import { ScrollIntoView } from '@/components/shell/ScrollIntoView';
 import { formatCount } from '@/lib/format';
 import type { LoginRow, StaffCards, StaffRow } from '@/server/domain/staff-view';
 import { LoginMonitor } from './LoginMonitor';
@@ -9,6 +10,7 @@ import { AddStaffButton, StaffManager } from './StaffManager';
 
 export function StaffAccessView({
   currentId,
+  focusId,
   cards,
   staff,
   log,
@@ -16,6 +18,8 @@ export function StaffAccessView({
   palette,
 }: {
   currentId: number;
+  /** The account the page was opened for (from the global search). */
+  focusId: number | null;
   cards: StaffCards;
   staff: StaffRow[];
   log: { view: 'all' | 'login' | 'failed'; total: number; rows: LoginRow[] };
@@ -37,7 +41,8 @@ export function StaffAccessView({
       </MetricGrid>
 
       <SectionTitle>Staff</SectionTitle>
-      <StaffManager staff={staff} currentId={currentId} palette={palette} />
+      {focusId !== null && <ScrollIntoView selector={`[data-staff-id="${focusId}"]`} />}
+      <StaffManager staff={staff} currentId={currentId} focusId={focusId} palette={palette} />
 
       <SectionTitle>Login monitor</SectionTitle>
       <div className="mb-3">
