@@ -1350,7 +1350,7 @@ Which read listens to what: orders: `orders`, `settings`; completed and recently
 **Scope.** 164 synchronous call sites in 34 files and 21 transactions become asynchronous. `schema.ts` moves to `pg-core`. Migration `0000` and `0001` are rewritten for Postgres, and the change-counter triggers become PL/pgSQL functions. The `.db` backup copy becomes `pg_dump`. The import, verify, reset and bootstrap scripts, and 51 test files that use an in-memory database, move to a real Postgres.
 
 **Work order.** Each step builds, type-checks and passes its tests on its own.
-1. Local Postgres for tests (needs the owner's OK to install: Docker or Homebrew). Test helpers start a fresh schema per test file.
+1. Local Postgres for tests. The Mac already runs PostgreSQL 14.19 (Homebrew, shared with other projects), so it is used as it is. This work uses only two new databases, `origin_test` and `origin_dev`, both owned by the same user; no other database is touched. The Postgres 17 install started by mistake was stopped before it finished. Test helpers give each test file its own schema. The VPS image should be the same major version (`postgres:14`) or a version the tests have been run against.
 2. Schema and migrations for Postgres, with the change-counter triggers.
 3. Async data layer: every query and transaction awaited, `openDb` and `migrateDb` async.
 4. Live watcher reads the counters asynchronously, with the same 250 ms interval and the same version logic.
