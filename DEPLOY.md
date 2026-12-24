@@ -1,7 +1,7 @@
 # Deploying Origin on a Linux server
 
 This is the runbook for phase 9 (PORT_PLAN.md section 9 and 22.3). It assumes Ubuntu 24.04 with a public IP, a domain
-name, and the stack from `docker-compose.yml`: the app and nginx, with HTTPS from Let's Encrypt.
+name, and the stack from `docker-compose.yml`: PostgreSQL, the app and nginx, with HTTPS from Let's Encrypt.
 
 Everything below runs on the server unless a step says otherwise. Replace `origin.example.com` with your domain.
 
@@ -20,15 +20,17 @@ Everything below runs on the server unless a step says otherwise. Replace `origi
    git clone git@github.com:samwondim/cautious-adventure.git /srv/origin
    cd /srv/origin
    ```
-5. Settings: copy the example and fill in the domain.
+5. Settings: copy the example, then fill in the domain and a database password (`openssl rand -hex 24` makes one).
+   Leave the `DATABASE_URL` line as it is. The password takes effect when the database folder is first created.
    ```bash
    cp deploy/server.env.example .env && chmod 600 .env
    nano .env
    ```
-6. Folders the containers write to. The container runs as uid 1000 (`node`), so the folders must belong to it:
+6. Folders the containers write to. The app runs as uid 1000 (`node`), so `storage/` must belong to it. The
+   database folder `postgres-data/` is created and owned by the postgres container itself.
    ```bash
-   mkdir -p data storage deploy/letsencrypt deploy/certbot-www
-   sudo chown -R 1000:1000 data storage
+   mkdir -p storage deploy/letsencrypt deploy/certbot-www
+   sudo chown -R 1000:1000 storage
    ```
 
 ## 2. Certificate
@@ -50,7 +52,7 @@ Renewals use the webroot that nginx serves, so they run while the site is up. Ad
 
 ```bash
 docker compose up -d --build
-docker compose ps            # app should become "healthy"
+docker compose ps            # postgres and app should become "healthy"
 curl -sI https://origin.example.com/login | head -1   # expect HTTP/2 200
 ```
 
@@ -60,6 +62,7 @@ Copy the snapshot and the receipt photos from the Mac to the server (run on the 
 and do not paste them anywhere):
 
 ```bash
+ssh you@server mkdir -p /srv/origin/import
 scp ~/Downloads/snapshot_manual_2026-12-18_110032.json you@server:/srv/origin/import/snapshot.json
 scp -r ~/Downloads/private_receipts you@server:/srv/origin/import/receipts
 ```
@@ -67,13 +70,14 @@ scp -r ~/Downloads/private_receipts you@server:/srv/origin/import/receipts
 Unzip `private_receipts.zip` on the Mac first, so that the folder holds the photos. The snapshot and the photos are
 both sensitive: delete them from your Downloads folder once the import has been verified.
 
-Then build the database. It refuses to overwrite an existing one, and checks everything before writing:
+Then fill the database. The import refuses a database that already holds data, so run it before creating any
+account. It checks everything before it commits, and keeps nothing if a check fails:
 
 ```bash
-docker compose run --rm --no-deps -v /srv/origin/import:/import app \
-  npm run db:import -- /import/snapshot.json /import/receipts --out /data/origin.db --storage /storage
-docker compose run --rm --no-deps -v /srv/origin/import:/import app \
-  npm run db:verify -- /import/snapshot.json   # all 15 checks should pass
+docker compose run --rm -v /srv/origin/import:/import app \
+  npm run db:import -- /import/snapshot.json /import/receipts --storage /storage --fixtures /tmp/fixtures
+docker compose run --rm -v /srv/origin/import:/import app \
+  npm run db:verify -- /import/snapshot.json --receipts /storage/receipts   # all 15 checks should pass
 ```
 
 Then remove the copies, which contain the PIN hashes and the scan key:
@@ -111,8 +115,31 @@ Cron (`crontab -e` as the same user that runs Docker):
 0 3 * * *  cd /srv/origin && BACKUP_DEST=/mnt/backup-disk/origin deploy/backup.sh >> /var/log/origin-backup.log 2>&1
 ```
 
-Check that a backup restores before the first service day: import the newest snapshot into a scratch path inside the
-container (`db:import ... --out /tmp/test.db --storage /tmp/test-storage`) and run `db:verify` on it. Snapshot retention is still to be decided (each is about 43 MB).
+Each snapshot is two files in `storage/backups/`: the legacy JSON, and `.db`, a `pg_dump` of the whole database in
+PostgreSQL's custom format (accounts, PIN hashes and secret settings included, so keep the second disk private).
+Snapshot retention is still to be decided (the JSON is about 35 MB, the `.db` about 1 MB).
+
+Check that a backup restores before the first service day, into a scratch database beside the real one. Replace the
+file name with the newest snapshot:
+
+```bash
+docker compose exec postgres createdb -U origin restore_test
+sudo cat storage/backups/snapshot_scheduled_YYYY-MM-DD_HHMMSS.db \
+  | docker compose exec -T postgres pg_restore -U origin -d restore_test --no-owner --exit-on-error
+docker compose exec postgres psql -U origin -d restore_test -c 'select count(*) from orders'
+docker compose exec postgres dropdb -U origin restore_test
+```
+
+To restore for real, after the data was lost or damaged, replace the database with the copy while the app is stopped:
+
+```bash
+docker compose stop app
+docker compose exec postgres dropdb -U origin origin
+docker compose exec postgres createdb -U origin origin
+sudo cat storage/backups/snapshot_scheduled_YYYY-MM-DD_HHMMSS.db \
+  | docker compose exec -T postgres pg_restore -U origin -d origin --no-owner --exit-on-error
+docker compose start app
+```
 
 ## 7. Before the first service day
 
@@ -129,7 +156,42 @@ container (`db:import ... --out /tmp/test.db --storage /tmp/test-storage`) and r
 cd /srv/origin && git pull && docker compose up -d --build
 ```
 
-The database is kept in `data/`, and the photos in `storage/`. Neither is touched by a rebuild.
+The database is kept in `postgres-data/`, and the photos in `storage/`. Neither is touched by a rebuild.
+
+Do not change the `postgres:14` image tag on its own: a newer major version cannot open the data folder, and the app
+image's `pg_dump` (Dockerfile) has to match it.
+
+## 9. Moving a server that already runs the SQLite version
+
+The new version does not read `data/origin.db`. If that database holds anything you want to keep, move it through a
+backup download. Do this outside service hours.
+
+1. Before updating, sign in as admin, open the Backups page and download a backup. Then stop the stack:
+   `docker compose down`. Keep `data/` as it is until everything below is confirmed.
+2. `git pull`, add `POSTGRES_PASSWORD` and `DATABASE_URL` to `.env` (section 1, step 5).
+3. The import needs the receipt photos in a folder of their own and no `storage/receipts`:
+   ```bash
+   mkdir -p import
+   mv ~/downloaded-backup.json import/snapshot.json   # copy it to the server with scp first
+   sudo mv storage/receipts import/receipts
+   docker compose up -d --build
+   docker compose run --rm -v /srv/origin/import:/import app \
+     npm run db:import -- /import/snapshot.json /import/receipts --storage /storage --fixtures /tmp/fixtures --allow-renamed-staff
+   ```
+4. Once it reports success, `sudo rm -rf import`.
+
+A backup download carries orders, receipts, the kitchen log, the menu and the ordinary settings. It does **not** carry:
+
+- accounts, PINs or roles: staff are rebuilt from the names on orders, all inactive, as waitress or cashier only;
+- menu photos (the import clears them), and changes to menu categories (they are rebuilt with the default order and
+  kitchen flags);
+- the login log, removed-item history, and when a rejected order was rejected;
+- the master reset PIN and the scan key.
+
+So afterwards repeat section 5 (create the admin, set PINs and roles and activate the others, set the master reset PIN,
+rotate the scan key and print the QR codes again), check the menu categories, and upload the menu photos again. If any
+of the lost items matter, stop before step 3: they need a converter that reads `data/origin.db` directly, which does
+not exist yet.
 
 ## Notes
 

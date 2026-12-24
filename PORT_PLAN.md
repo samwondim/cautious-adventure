@@ -50,8 +50,8 @@ Companion documents:
 
 **Stack**
 
-- **Next.js** (App Router, TypeScript, Node runtime only, no Edge runtime, because the database is a local file).
-- **SQLite** through `better-sqlite3`, with **Drizzle ORM** and `drizzle-kit` migrations. This fits a single restaurant on a single machine: about 13k orders and 34k items after three months.
+- **Next.js** (App Router, TypeScript, Node runtime only, no Edge runtime).
+- **PostgreSQL** through `postgres` (postgres.js), with **Drizzle ORM** and `drizzle-kit` migrations (section 25). Until phase 9a it was SQLite, and the sections written before then describe it that way.
 - **zod** to validate every request body.
 - **bcryptjs** for PINs. The legacy hash uses the `$2y$` prefix, which is the same algorithm as `$2b$`. Normalise the prefix before comparing.
 - **Sessions:** a server-side `sessions` table plus an HTTP-only, SameSite=Strict cookie. Server-side sessions are needed so that deactivating a staff member logs them out "within seconds", as `admin.html` promises.
@@ -98,7 +98,7 @@ erp/
     server/domain/                 # orders, payments, receipts, kds, menu, staff, reports
     server/files/                  # receipt and menu image storage
   scripts/
-    import-snapshot.ts             # snapshot JSON -> SQLite
+    import-snapshot.ts             # snapshot JSON -> PostgreSQL
     verify-import.ts               # counts and totals check
   storage/{receipts,menu,backups}/ # outside public, git-ignored
   tests/{unit,contract,e2e}/
@@ -322,18 +322,18 @@ Each phase ends with its acceptance check passing. Phases run in order; within a
 **Create the first admin** (the imported accounts are all inactive with no PIN):
 
 ```
-npm run staff:bootstrap -- --name "<name>" [--force] [--db <file>]
+npm run staff:bootstrap -- --name "<name>" [--force]
 ```
 
 - The PIN is read from stdin, never from the command line: type it at the hidden prompt (asked twice), or pipe it in with `printf '%s' "$PIN" | npm run staff:bootstrap -- --name Owner`. Keep it out of shell history.
 - It refuses if the name is taken (any case), if the PIN is not 4 to 6 digits or is used by another active account, or if an active admin already exists. `--force` allows an additional admin.
-- The database is `--db`, else `DATABASE_PATH`, else `data/origin.db`. Migrations are applied first.
+- The database is `DATABASE_URL` (section 26). Migrations are applied first.
 
 **Environment variables**
 
 | Variable | Meaning |
 |---|---|
-| `DATABASE_PATH` | SQLite file (default `data/origin.db`). Opened and migrated on the first request. |
+| `DATABASE_URL` | The PostgreSQL database, for example `postgres://user:password@host:5432/origin`. No default. Opened and migrated on the first request. |
 | `TRUST_PROXY=true` | Set when a reverse proxy sits in front. The client IP is then the last `X-Forwarded-For` entry. Without it the app has no client address, so only the per-username lockout applies and `login_log.ip` is empty. |
 | `APP_ORIGIN` | Comma-separated extra origins allowed to send POSTs, for example `https://pos.example`. The request's own host is always allowed. The first entry is also the public address written into the table QR codes (phase 6). |
 
@@ -1360,3 +1360,23 @@ Which read listens to what: orders: `orders`, `settings`; completed and recently
 8. Runbook (`DEPLOY.md`) updated for Postgres; the SQLite-specific steps removed.
 
 **Done when.** All tests pass on Postgres; the real-data check passes on a copy of the snapshot; the compose stack starts with Postgres as the only database.
+
+## 26. Phase 9a notes: PostgreSQL (2026-12-24)
+
+**Changed for anyone running the app or a script.** `DATABASE_PATH` and the `--db` and `--out` options are gone. The app, `db:import`, `db:verify`, `staff:bootstrap`, `reset:set-pin` and `backup:snapshot` all take the database from `DATABASE_URL`, and there is no default. `db:import` fills an empty database and refuses one that holds data. A `DATABASE_URL` for the local server over its socket is `postgresql://%2Ftmp/origin_dev`. `pg_dump` must be on the PATH (or named by `PG_DUMP`) and must not be older than the server.
+
+**Tests** need a local PostgreSQL and the database `origin_test` (`TEST_DATABASE_URL` overrides; the name must end in `_test`). Each test app creates its own schema and drops it. The real-data tests import the snapshot into such a schema and skip when the snapshot or the photos are absent.
+
+**Decisions taken while building it**
+
+- **One writer at a time.** SQLite ran one transaction at a time, and the rules relied on it (one open order per table, one completion per order, the lockout counter, the last admin). On PostgreSQL every transaction that reads before it writes goes through `writeTransaction`, which takes an advisory lock. This fits one restaurant; row-level locking per rule would be the next step if it ever did not.
+- **Consistent reads.** Reports, the order screens, the CSV export and the snapshot JSON read inside one `repeatable read` transaction.
+- **Snapshots.** `pg_dump --snapshot` uses the same database snapshot the JSON is read from. The copy keeps the `.db` name; it is a custom-format dump for `pg_restore`. A master reset holds writers off from the snapshot until the delete has committed, so nothing can be deleted without being in the snapshot.
+- **Types.** Every whole number is `bigint` (SQLite integers were 64-bit). Datetimes stay `text` in UTC ISO-8601, so comparisons and the report rules are unchanged. The server database uses the `C` locale, so names sort and lower-case as before.
+- **Change counters** are bumped by statement-level triggers, only when a row changed; the `staff` update trigger is row-level because a column list cannot have a transition table.
+- **Migrations** were regenerated for PostgreSQL, not converted: no Postgres database existed yet. `drizzle-kit` writes `"public".` in foreign keys; remove it from a new migration, or the per-schema tests fail.
+- **Compose.** `DATABASE_URL` is in `.env` and is built there from `POSTGRES_PASSWORD`, so the password is written once. `backup.sh` needs no command of its own: the snapshot it takes runs `pg_dump`.
+
+**Checks run.** Type check, lint, build and the tests on PostgreSQL 14.19. On a copy of the data in `origin_dev`: `db:import` and `db:verify` pass all 15 checks with 87 identical days; `scripts/live-check.ts` passes on a built server; every page and export answers; a full dump restores.
+
+**Not verified.** Docker is not installed on this Mac: the image, the compose stack, the postgres service and the `DEPLOY.md` commands have not been run.
