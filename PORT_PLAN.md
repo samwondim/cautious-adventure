@@ -1,5 +1,7 @@
 # Origin Restaurant: porting plan (PHP to Next.js)
 
+> **Status: port closed on 2026-12-24 by the owner's decision.** All phases (1 to 9a) are built and pushed. The first run on the server is still to be done with `DEPLOY.md`. Two things found or left for afterwards: the server stack uses PostgreSQL 14, which stopped receiving fixes on 2026-11-12 and should move to 18 before real use, and `/api/legacy` can go once the old system is no longer needed as a way back. The next stage, a multi-tenant ERP, is designed in a separate document: https://claude.ai/artifact/MzSnDApXP2Jz72PmMjJf38
+
 This plan is built only from what we have:
 
 - the frontend (`origin.zip`: 9 HTML pages, 10 JS files, assets)
