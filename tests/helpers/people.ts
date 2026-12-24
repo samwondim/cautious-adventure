@@ -8,7 +8,7 @@ export interface Person {
 
 /** Create an account and log it in. */
 export async function addAndLogin(app: TestApp, name: string, role: StaffRole, pin = '1234'): Promise<Person> {
-  const id = app.addStaff({ name, pin, role });
+  const id = await app.addStaff({ name, pin, role });
   return { id, cookie: cookieFrom((await loginCall(name, pin)).setCookie) };
 }
 

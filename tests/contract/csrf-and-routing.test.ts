@@ -5,9 +5,9 @@ import { loginLog, sessions } from '../../src/db/schema';
 import { callLegacy, cookieFrom, loginCall, createTestApp, type TestApp } from '../helpers/app';
 
 let app: TestApp;
-beforeEach(() => {
-  app = createTestApp();
-  app.addStaff({ name: 'Abel', pin: '1111' });
+beforeEach(async () => {
+  app = await createTestApp();
+  await app.addStaff({ name: 'Abel', pin: '1111' });
 });
 afterEach(() => app.cleanup());
 
@@ -23,8 +23,8 @@ describe('CSRF: Origin check on state-changing requests', () => {
     expect(res.status).toBe(403);
     expect(res.body).toEqual({ ok: false, error: 'bad_origin' });
     expect(res.setCookie).toBeNull();
-    expect(app.db.select().from(sessions).all()).toHaveLength(0);
-    expect(app.db.select().from(loginLog).all()).toHaveLength(0);
+    expect(await app.db.select().from(sessions).orderBy(sessions.id)).toHaveLength(0);
+    expect(await app.db.select().from(loginLog).orderBy(loginLog.id)).toHaveLength(0);
   });
 
   it('rejects a lookalike host, a different port, and the literal "null" origin', async () => {
@@ -52,7 +52,7 @@ describe('CSRF: Origin check on state-changing requests', () => {
   it('protects logout too, so a foreign page cannot log a user out', async () => {
     const cookie = cookieFrom((await loginCall('Abel', '1111')).setCookie);
     expect((await callLegacy('logout', { cookie, origin: 'https://evil.example' })).body.error).toBe('bad_origin');
-    expect(app.db.select().from(sessions).all()).toHaveLength(1);
+    expect(await app.db.select().from(sessions).orderBy(sessions.id)).toHaveLength(1);
   });
 
   it('honours the configured extra origins and the proxy-forwarded host', async () => {

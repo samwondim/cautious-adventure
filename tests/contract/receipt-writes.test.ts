@@ -11,7 +11,7 @@ let app: TestApp;
 let admin: Person, cashier: Person, netsi: Person, addisu: Person, kitchen: Person;
 
 beforeEach(async () => {
-  app = createTestApp();
+  app = await createTestApp();
   admin = await addAndLogin(app, 'admin', 'admin');
   cashier = await addAndLogin(app, 'cashier', 'cashier');
   netsi = await addAndLogin(app, 'netsi', 'waitress');
@@ -22,7 +22,7 @@ afterEach(() => app.cleanup());
 
 const receiptsDir = () => path.join(app.config.storageDir, 'receipts');
 const files = () => (existsSync(receiptsDir()) ? readdirSync(receiptsDir()) : []);
-const rows = (orderId: number) => app.db.select().from(paymentReceipts).where(eq(paymentReceipts.orderId, orderId)).all();
+const rows = async (orderId: number) => await app.db.select().from(paymentReceipts).where(eq(paymentReceipts.orderId, orderId)).orderBy(paymentReceipts.id);
 const mine = (table = '5') => addOrder(app, { table, waiterId: netsi.id, waiterName: 'netsi', items: [{ priceCents: 90000, quantity: 1 }] });
 
 function upload(who: Person | null, fields: Record<string, string | Buffer | null>, fileName = 'receipt.jpg') {
@@ -37,10 +37,10 @@ function upload(who: Person | null, fields: Record<string, string | Buffer | nul
 
 describe('receipt_upload', () => {
   it('stores the photo under a legacy-style name in Addis time and records the row', async () => {
-    const id = mine();
+    const id = await mine();
     const res = await upload(cashier, { order_id: String(id), method: 'CBE', image: JPEG });
     expect(res.body).toEqual({ ok: true, receipt: { id: expect.any(Number) } });
-    const [row] = rows(id);
+    const [row] = await rows(id);
     expect(row).toMatchObject({
       id: (res.body.receipt as { id: number }).id,
       method: 'CBE',
@@ -58,13 +58,13 @@ describe('receipt_upload', () => {
 
   it('is open to admin, cashier and the waitress who owns the order', async () => {
     for (const who of [admin, cashier, netsi]) {
-      const id = mine(`T${who.id}`);
+      const id = await mine(`T${who.id}`);
       expect((await upload(who, { order_id: String(id), method: 'Telebirr', image: JPEG })).body.ok).toBe(true);
     }
   });
 
   it('refuses another waitress, the kitchen account and anonymous callers', async () => {
-    const id = mine();
+    const id = await mine();
     expect((await upload(addisu, { order_id: String(id), method: 'CBE', image: JPEG })).body.error).toBe('not_allowed');
     expect((await upload(kitchen, { order_id: String(id), method: 'CBE', image: JPEG })).body.error).toBe('not_allowed');
     expect((await upload(null, { order_id: String(id), method: 'CBE', image: JPEG })).body.error).toBe('not_authenticated');
@@ -72,13 +72,13 @@ describe('receipt_upload', () => {
   });
 
   it('needs a pending order', async () => {
-    for (const id of [addOrder(app, { status: 'completed' }), addOrder(app, { table: '2', status: 'cancelled' }), 9999]) {
+    for (const id of [await addOrder(app, { status: 'completed' }), await addOrder(app, { table: '2', status: 'cancelled' }), 9999]) {
       expect((await upload(cashier, { order_id: String(id), method: 'CBE', image: JPEG })).body.error).toBe('order_not_found_or_completed');
     }
   });
 
   it('needs a method that needs a receipt', async () => {
-    const id = mine();
+    const id = await mine();
     for (const method of ['Cash', 'Bitcoin']) {
       expect((await upload(cashier, { order_id: String(id), method, image: JPEG })).body.error).toBe('receipt_not_needed');
     }
@@ -91,7 +91,7 @@ describe('receipt_upload', () => {
   });
 
   it('answers image_required when no photo, or an empty one, arrives', async () => {
-    const id = mine();
+    const id = await mine();
     expect((await upload(cashier, { order_id: String(id), method: 'CBE' })).body.error).toBe('image_required');
     expect((await upload(cashier, { order_id: String(id), method: 'CBE', image: Buffer.alloc(0) })).body.error).toBe('image_required');
     expect((await upload(cashier, { order_id: String(id), method: 'CBE', image: 'not a file' })).body.error).toBe('image_required');
@@ -100,25 +100,25 @@ describe('receipt_upload', () => {
   it('accepts JPEG, PNG and WEBP by their bytes and names the file after what it is', async () => {
     const seen: string[] = [];
     for (const [bytes, method] of [[PNG, 'CBE'], [WEBP, 'Telebirr'], [JPEG, 'Hiyaw']] as const) {
-      const id = mine(`T-${method}`);
+      const id = await mine(`T-${method}`);
       // The client's file name is a lie in every case.
       expect((await upload(cashier, { order_id: String(id), method, image: bytes }, 'receipt.txt')).body.ok).toBe(true);
-      seen.push(path.extname(rows(id)[0]!.imagePath));
+      seen.push(path.extname((await rows(id))[0]!.imagePath));
     }
     expect(seen).toEqual(['.png', '.webp', '.jpg']);
   });
 
   it('answers bad_image_type for a GIF, a text file named .jpg, and a truncated header', async () => {
-    const id = mine();
+    const id = await mine();
     for (const bytes of [GIF, Buffer.from('<?php echo 1; ?>'), Buffer.from([0xff, 0xd8])]) {
       expect((await upload(cashier, { order_id: String(id), method: 'CBE', image: bytes }, 'receipt.jpg')).body.error).toBe('bad_image_type');
     }
     expect(files()).toEqual([]);
-    expect(rows(id)).toHaveLength(0);
+    expect(await rows(id)).toHaveLength(0);
   });
 
   it('answers image_too_large above 8 MB, and accepts exactly 8 MB', async () => {
-    const id = mine();
+    const id = await mine();
     const big = (n: number) => Buffer.concat([JPEG, Buffer.alloc(n - JPEG.length)]);
     expect((await upload(cashier, { order_id: String(id), method: 'CBE', image: big(8 * 1024 * 1024 + 1) })).body.error).toBe('image_too_large');
     expect(files()).toEqual([]);
@@ -129,48 +129,48 @@ describe('receipt_upload', () => {
     const blocker = path.join(app.config.storageDir, '..', 'blocker');
     writeFileSync(blocker, 'a file where a folder should be');
     app.config.storageDir = blocker;
-    const id = mine();
+    const id = await mine();
     expect(await upload(cashier, { order_id: String(id), method: 'CBE', image: JPEG })).toMatchObject({ status: 400, body: { ok: false, error: 'upload_dir_unwritable' } });
-    expect(rows(id)).toHaveLength(0);
+    expect(await rows(id)).toHaveLength(0);
   });
 
   describe('a retake', () => {
     it('replaces the row for that order and method and deletes the old file', async () => {
-      const id = mine();
+      const id = await mine();
       const first = await upload(cashier, { order_id: String(id), method: 'CBE', image: JPEG });
-      const oldFile = rows(id)[0]!.imagePath;
+      const oldFile = (await rows(id))[0]!.imagePath;
       app.advance(2);
       const second = await upload(cashier, { order_id: String(id), method: 'CBE', image: PNG });
       expect(second.body.ok).toBe(true);
       expect((second.body.receipt as { id: number }).id).not.toBe((first.body.receipt as { id: number }).id);
-      expect(rows(id)).toHaveLength(1);
-      expect(rows(id)[0]!.imagePath).not.toBe(oldFile);
-      expect(files()).toEqual([rows(id)[0]!.imagePath]);
+      expect(await rows(id)).toHaveLength(1);
+      expect((await rows(id))[0]!.imagePath).not.toBe(oldFile);
+      expect(files()).toEqual([(await rows(id))[0]!.imagePath]);
     });
 
     it('keeps one receipt per method, so a second method does not replace the first', async () => {
-      const id = mine();
+      const id = await mine();
       await upload(cashier, { order_id: String(id), method: 'CBE', image: JPEG });
       await upload(cashier, { order_id: String(id), method: 'Telebirr', image: JPEG });
-      expect(rows(id).map((r) => r.method).sort()).toEqual(['CBE', 'Telebirr']);
+      expect((await rows(id)).map((r) => r.method).sort()).toEqual(['CBE', 'Telebirr']);
       expect(files()).toHaveLength(2);
     });
 
     it('leaves the old photo and row alone when the new one is refused', async () => {
-      const id = mine();
+      const id = await mine();
       await upload(cashier, { order_id: String(id), method: 'CBE', image: JPEG });
-      const old = rows(id)[0]!;
+      const old = (await rows(id))[0]!;
       expect((await upload(cashier, { order_id: String(id), method: 'CBE', image: GIF })).body.error).toBe('bad_image_type');
-      expect(rows(id)).toEqual([old]);
+      expect(await rows(id)).toEqual([old]);
       expect(files()).toEqual([old.imagePath]);
     });
 
     it('records the order total as it is at the time of the retake', async () => {
-      const id = mine();
+      const id = await mine();
       await upload(cashier, { order_id: String(id), method: 'CBE', image: JPEG });
-      app.db.update(orders).set({ grandTotalCents: 120000 }).where(eq(orders.id, id)).run();
+      await app.db.update(orders).set({ grandTotalCents: 120000 }).where(eq(orders.id, id));
       await upload(cashier, { order_id: String(id), method: 'CBE', image: JPEG });
-      expect(rows(id)[0]!.expectedAmountCents).toBe(120000);
+      expect((await rows(id))[0]!.expectedAmountCents).toBe(120000);
     });
   });
 });
@@ -178,7 +178,7 @@ describe('receipt_upload', () => {
 describe('receipt_submit', () => {
   const submit = (who: Person | null, order_id: number, methods: string[]) => post('receipt_submit', who, { order_id, methods });
   const withReceipt = async (table = '5', method = 'CBE') => {
-    const id = mine(table);
+    const id = await mine(table);
     await upload(netsi, { order_id: String(id), method, image: JPEG });
     return id;
   };
@@ -187,7 +187,7 @@ describe('receipt_submit', () => {
     const id = await withReceipt();
     app.advance(30);
     expect((await submit(netsi, id, ['CBE'])).body).toEqual({ ok: true });
-    expect(app.db.select().from(orders).where(eq(orders.id, id)).get()).toMatchObject({ receiptSentAt: new Date(T0.getTime() + 30_000).toISOString(), receiptSentBy: 'netsi' });
+    expect((await app.db.select().from(orders).where(eq(orders.id, id)))[0]).toMatchObject({ receiptSentAt: new Date(T0.getTime() + 30_000).toISOString(), receiptSentBy: 'netsi' });
   });
 
   it('is for a waitress only: admin, cashier and the kitchen get not_allowed', async () => {
@@ -205,20 +205,20 @@ describe('receipt_submit', () => {
     const id = await withReceipt();
     expect((await submit(netsi, id, ['CBE', 'Telebirr'])).body.error).toBe('receipt_photo_missing');
     expect((await submit(netsi, id, [])).body.error).toBe('receipt_photo_missing');
-    expect((await submit(netsi, mine('6'), ['CBE'])).body.error).toBe('receipt_photo_missing');
-    expect(app.db.select().from(orders).where(eq(orders.id, id)).get()!.receiptSentAt).toBeNull();
+    expect((await submit(netsi, await mine('6'), ['CBE'])).body.error).toBe('receipt_photo_missing');
+    expect((await app.db.select().from(orders).where(eq(orders.id, id)))[0]!.receiptSentAt).toBeNull();
   });
 
   it('answers receipt_not_needed for a table that is exempt or a method that needs no receipt', async () => {
-    setSetting(app, 'no_receipt_names', 'Beu, Lomi');
-    const exempt = mine('Lomi 8824');
+    await setSetting(app, 'no_receipt_names', 'Beu, Lomi');
+    const exempt = await mine('Lomi 8824');
     expect((await submit(netsi, exempt, ['CBE'])).body.error).toBe('receipt_not_needed');
     const id = await withReceipt('7');
     expect((await submit(netsi, id, ['Cash'])).body.error).toBe('receipt_not_needed');
   });
 
   it('answers order_not_found_or_completed for a closed or unknown order', async () => {
-    const done = addOrder(app, { status: 'completed', waiterId: netsi.id });
+    const done = await addOrder(app, { status: 'completed', waiterId: netsi.id });
     expect((await submit(netsi, done, ['CBE'])).body.error).toBe('order_not_found_or_completed');
     expect((await submit(netsi, 9999, ['CBE'])).body.error).toBe('order_not_found_or_completed');
   });

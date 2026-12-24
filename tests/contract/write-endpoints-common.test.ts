@@ -5,7 +5,7 @@ import { addAndLogin, type Person } from '../helpers/people';
 let app: TestApp;
 let admin: Person;
 beforeEach(async () => {
-  app = createTestApp();
+  app = await createTestApp();
   admin = await addAndLogin(app, 'admin', 'admin');
 });
 afterEach(() => app.cleanup());

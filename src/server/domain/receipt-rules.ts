@@ -20,7 +20,7 @@
  * is not immediately followed by another letter. The `payment_methods` setting
  * also matters: when no configured method needs a receipt, no order does.
  */
-import type { Db } from '../../db/client';
+import type { Executor } from './tx';
 import { getSetting } from './settings';
 
 export interface ReceiptRules {
@@ -51,10 +51,10 @@ export function anyMethodNeedsReceipt(raw: string | null): boolean {
   }
 }
 
-export function loadReceiptRules(db: Db): ReceiptRules {
+export async function loadReceiptRules(db: Executor): Promise<ReceiptRules> {
   return {
-    noReceiptNames: parseNoReceiptNames(getSetting(db, 'no_receipt_names')),
-    anyMethodNeedsReceipt: anyMethodNeedsReceipt(getSetting(db, 'payment_methods')),
+    noReceiptNames: parseNoReceiptNames(await getSetting(db, 'no_receipt_names')),
+    anyMethodNeedsReceipt: anyMethodNeedsReceipt(await getSetting(db, 'payment_methods')),
   };
 }
 

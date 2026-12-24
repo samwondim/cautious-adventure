@@ -18,7 +18,7 @@ const body = z.object({
 export const complete_order: LegacyEndpoint = {
   async POST(call) {
     // A waitress reaches the domain rule so she gets the legacy `waitress_cannot_complete`.
-    const auth = requireStaff(call, ['admin', 'cashier', 'waitress']);
+    const auth = await requireStaff(call, ['admin', 'cashier', 'waitress']);
     if (!auth.ok) return auth.response;
     const parsed = await parseJson(call, body);
     if (!parsed.ok) return parsed.response;

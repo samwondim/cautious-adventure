@@ -26,8 +26,8 @@ export interface Call {
 
 export type GuardResult = { ok: true; staff: SessionStaff } | { ok: false; response: Response };
 
-export function requireStaff(call: Call, roles: readonly StaffRole[] = ALL_ROLES): GuardResult {
-  const session = authenticate(call.app, call.req);
+export async function requireStaff(call: Call, roles: readonly StaffRole[] = ALL_ROLES): Promise<GuardResult> {
+  const session = await authenticate(call.app, call.req);
   if (!session) {
     // Tell the browser to drop a cookie that no longer works.
     const headers = new Headers();

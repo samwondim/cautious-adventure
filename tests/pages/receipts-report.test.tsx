@@ -9,13 +9,13 @@ vi.mock('next/headers', async () => (await import('../helpers/next-headers-mock'
 import ReceiptsReportPage from '../../app/(staff)/reports/receipts/page';
 
 let app: TestApp;
-beforeEach(() => {
-  app = createTestApp();
+beforeEach(async () => {
+  app = await createTestApp();
   resetRequest();
 });
 afterEach(() => app.cleanup());
 
-const render = (query: Record<string, string> = {}) => html(ReceiptsReportPage({ searchParams: Promise.resolve(query) }));
+const render = async (query: Record<string, string> = {}) => html(await ReceiptsReportPage({ searchParams: Promise.resolve(query) }));
 const TODAY = '2026-12-21T07:00:00.000Z';
 
 describe('/reports/receipts', () => {
@@ -33,9 +33,9 @@ describe('/reports/receipts', () => {
 
   it('shows the photo, the bank table and what is missing, and no "photos delete themselves" notice', async () => {
     const { id: cashier } = await signInAs(app, 'Boss', 'admin');
-    const a = addCompletedOrder(app, { table: 'T12', completedAt: TODAY, pay: [['CBE', 125000]], waiterName: 'Sara', staffName: 'Netsi' });
-    const receiptId = addReceipt(app, a, cashier, 'CBE', 'rc_20261221_070000_aaaaaaaaaaaa.jpg', 125000);
-    addCompletedOrder(app, { table: 'T13', completedAt: TODAY, pay: [['Telebirr', 50000]], staffName: 'Abel' });
+    const a = await addCompletedOrder(app, { table: 'T12', completedAt: TODAY, pay: [['CBE', 125000]], waiterName: 'Sara', staffName: 'Netsi' });
+    const receiptId = await addReceipt(app, a, cashier, 'CBE', 'rc_20261221_070000_aaaaaaaaaaaa.jpg', 125000);
+    await addCompletedOrder(app, { table: 'T13', completedAt: TODAY, pay: [['Telebirr', 50000]], staffName: 'Abel' });
     const markup = await render();
     const plain = text(markup);
     expect(plain).toContain('1,250 Br');
@@ -52,10 +52,10 @@ describe('/reports/receipts', () => {
 
   it('filters by bank and search from the URL, with a way to clear', async () => {
     const { id } = await signInAs(app, 'Boss', 'admin');
-    const a = addCompletedOrder(app, { table: 'KEEP', completedAt: TODAY, pay: [['CBE', 1000]] });
-    addReceipt(app, a, id, 'CBE', 'rc_20261221_070000_aaaaaaaaaaaa.jpg');
-    const b = addCompletedOrder(app, { table: 'DROP', completedAt: TODAY, pay: [['Telebirr', 1000]] });
-    addReceipt(app, b, id, 'Telebirr', 'rc_20261221_070100_bbbbbbbbbbbb.jpg');
+    const a = await addCompletedOrder(app, { table: 'KEEP', completedAt: TODAY, pay: [['CBE', 1000]] });
+    await addReceipt(app, a, id, 'CBE', 'rc_20261221_070000_aaaaaaaaaaaa.jpg');
+    const b = await addCompletedOrder(app, { table: 'DROP', completedAt: TODAY, pay: [['Telebirr', 1000]] });
+    await addReceipt(app, b, id, 'Telebirr', 'rc_20261221_070100_bbbbbbbbbbbb.jpg');
     const cbe = await render({ bank: 'CBE' });
     expect(cbe).toContain('KEEP');
     expect(cbe).not.toContain('DROP');

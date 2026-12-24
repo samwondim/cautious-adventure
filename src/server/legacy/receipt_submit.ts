@@ -8,7 +8,7 @@ const body = z.object({ order_id: z.coerce.number().int().positive(), methods: z
 
 export const receipt_submit: LegacyEndpoint = {
   async POST(call) {
-    const auth = requireStaff(call, ['waitress']);
+    const auth = await requireStaff(call, ['waitress']);
     if (!auth.ok) return auth.response;
     const parsed = await parseJson(call, body);
     if (!parsed.ok) return parsed.response;

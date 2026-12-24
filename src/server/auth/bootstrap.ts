@@ -2,6 +2,7 @@
  * Creates the first admin account (PORT_PLAN.md section 5.3). The CLI in
  * `scripts/bootstrap-admin.ts` reads the PIN from stdin and calls this.
  */
+import { writeTransaction } from '../../db/client';
 import { and, eq, isNull, sql } from 'drizzle-orm';
 import type { Db } from '../../db/client';
 import { staff } from '../../db/schema';
@@ -25,18 +26,17 @@ export class BootstrapError extends Error {
 
 type Reader = Pick<Db, 'select'>;
 
-function nameTaken(db: Reader, name: string): boolean {
+async function nameTaken(db: Reader, name: string): Promise<boolean> {
   // The unique index is case-sensitive, but two staff who differ only by case would be a trap at login.
-  return db.select({ id: staff.id }).from(staff).where(sql`lower(${staff.name}) = ${name.toLowerCase()}`).get() !== undefined;
+  return (await db.select({ id: staff.id }).from(staff).where(sql`lower(${staff.name}) = ${name.toLowerCase()}`))[0] !== undefined;
 }
 
-function activeAdminExists(db: Reader): boolean {
+async function activeAdminExists(db: Reader): Promise<boolean> {
   return (
-    db
+    (await db
       .select({ id: staff.id })
       .from(staff)
-      .where(and(eq(staff.role, 'admin'), eq(staff.active, true), isNull(staff.deletedAt)))
-      .get() !== undefined
+      .where(and(eq(staff.role, 'admin'), eq(staff.active, true), isNull(staff.deletedAt))))[0] !== undefined
   );
 }
 
@@ -46,22 +46,21 @@ export async function bootstrapAdmin(
 ): Promise<{ id: number; name: string }> {
   const name = input.name.trim();
   if (name.length < 1 || name.length > 100) throw new BootstrapError('name_required');
-  if (nameTaken(db, name)) throw new BootstrapError('name_in_use');
-  if (!input.force && activeAdminExists(db)) throw new BootstrapError('admin_exists');
+  if (await nameTaken(db, name)) throw new BootstrapError('name_in_use');
+  if (!input.force && await activeAdminExists(db)) throw new BootstrapError('admin_exists');
   const problem = await checkNewPin(db, input.pin);
   if (problem) throw new BootstrapError(problem);
   const pinHash = await hashPin(input.pin);
 
   // Re-check what could have changed during hashing, and insert, in one transaction.
-  return db.transaction((tx) => {
-    if (nameTaken(tx, name)) throw new BootstrapError('name_in_use');
-    if (!input.force && activeAdminExists(tx)) throw new BootstrapError('admin_exists');
+  return writeTransaction(db, async (tx) => {
+    if (await nameTaken(tx, name)) throw new BootstrapError('name_in_use');
+    if (!input.force && await activeAdminExists(tx)) throw new BootstrapError('admin_exists');
     const at = (input.now ?? new Date()).toISOString();
-    const row = tx
+    const row = (await tx
       .insert(staff)
       .values({ name, pinHash, role: 'admin', active: true, createdAt: at })
-      .returning({ id: staff.id, name: staff.name })
-      .get();
-    return row;
+      .returning({ id: staff.id, name: staff.name }))[0]!;
+    return row!;
   });
 }

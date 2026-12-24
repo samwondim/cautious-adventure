@@ -14,9 +14,9 @@ export const metadata = { title: 'Menu', description: 'The Origin Restaurant men
 /** The public menu (replaces `index.html`). Open to anyone; a scanned table QR only adds the table label and the guest buttons. */
 export default async function MenuPage() {
   const app = await pageAppContext();
-  const table = readTableCookie(app.db, (await cookies()).get(TABLE_COOKIE)?.value, app.now());
-  const menu = listPublicMenu(app.db);
-  const profile = businessProfile(app.db);
+  const table = await readTableCookie(app.db, (await cookies()).get(TABLE_COOKIE)?.value, app.now());
+  const menu = await listPublicMenu(app.db);
+  const profile = await businessProfile(app.db);
 
   return (
     <>

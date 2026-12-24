@@ -1,7 +1,7 @@
 /** The public menu and the business profile shown in its footer (PORT_PLAN.md 18.1, `index.html`). */
-import { asc, eq, and, isNull } from 'drizzle-orm';
+import { asc, eq, and, isNull, sql } from 'drizzle-orm';
 import { z } from 'zod';
-import type { Db } from '../../db/client';
+import type { Executor } from './tx';
 import { menuCategories, menuItems } from '../../db/schema';
 import { DEFAULT_SETTINGS } from '../import/defaults';
 import { getSetting } from './settings';
@@ -25,14 +25,13 @@ export interface PublicMenuCategory {
  * staff set, then by item order. A category with nothing to show is left out. The photo link uses the file name as `v`,
  * so a new photo changes the URL and browsers can keep the old one for good.
  */
-export function listPublicMenu(db: Db): PublicMenuCategory[] {
-  const rows = db
+export async function listPublicMenu(db: Executor): Promise<PublicMenuCategory[]> {
+  const rows = await db
     .select({ item: menuItems, categorySort: menuCategories.sortOrder })
     .from(menuItems)
     .leftJoin(menuCategories, eq(menuCategories.name, menuItems.category))
     .where(and(isNull(menuItems.deletedAt), eq(menuItems.showPublic, true), eq(menuItems.inStock, true)))
-    .orderBy(asc(menuCategories.sortOrder), asc(menuItems.category), asc(menuItems.sortOrder), asc(menuItems.id))
-    .all();
+    .orderBy(sql`${menuCategories.sortOrder} ASC NULLS FIRST`, asc(menuItems.category), asc(menuItems.sortOrder), asc(menuItems.id));
   const groups = new Map<string, PublicMenuItem[]>();
   for (const { item } of rows) {
     const list = groups.get(item.category) ?? [];
@@ -68,10 +67,10 @@ const profileSchema = z.object({
  * The `business_profile` setting (name, city, phone numbers, social links), with the legacy values as the fallback.
  * A link is shown only when it is an http(s) address, so a bad setting can never put a `javascript:` link on the page.
  */
-export function businessProfile(db: Db): BusinessProfile {
+export async function businessProfile(db: Executor): Promise<BusinessProfile> {
   const fallback = DEFAULT_SETTINGS.business_profile as Record<string, unknown>;
   let raw: unknown = fallback;
-  const stored = getSetting(db, 'business_profile');
+  const stored = await getSetting(db, 'business_profile');
   if (stored) {
     try {
       raw = JSON.parse(stored);

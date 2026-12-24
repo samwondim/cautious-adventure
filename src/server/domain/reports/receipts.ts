@@ -11,9 +11,12 @@
  *    that nobody could take yet, so earlier payments are not listed (and the report says so).
  *  - Receipt photos are kept forever (PORT_PLAN.md 18.7), so there is no "photos delete themselves" notice.
  */
+import { sql } from 'drizzle-orm';
+import { readTransaction } from '../../../db/client';
 import type { StaffRole } from '../../../db/schema';
 import type { AppContext } from '../../context';
 import { DomainError } from '../errors';
+import type { Executor } from '../tx';
 import { loadReceiptRules, orderNeedsReceipt } from '../receipt-rules';
 import { paymentMethods } from '../settings';
 import type { DayRange } from './range';
@@ -60,51 +63,46 @@ interface Viewer {
 
 const likePattern = (q: string): string => `%${q.toLowerCase().replace(/[\\%_]/g, (c) => `\\${c}`)}%`;
 
-export function receiptsReport(app: AppContext, viewer: Viewer, range: DayRange, opts: { bank?: string; q?: string; page?: number } = {}): ReceiptsReport {
+export async function receiptsReport(app: AppContext, viewer: Viewer, range: DayRange, opts: { bank?: string; q?: string; page?: number } = {}): Promise<ReceiptsReport> {
   if (!RECEIPT_ROLES.includes(viewer.role)) throw new DomainError('not_allowed');
-  const client = app.db.$client;
-  const args = [range.from, range.until];
-  const bankNames = paymentMethods(app.db).filter((m) => m.needsReceipt).map((m) => m.name);
+  return readTransaction(app.db, (db) => buildReceiptsReport(db, range, opts));
+}
+
+async function buildReceiptsReport(db: Executor, range: DayRange, opts: { bank?: string; q?: string; page?: number }): Promise<ReceiptsReport> {
+  const bankNames = (await paymentMethods(db)).filter((m) => m.needsReceipt).map((m) => m.name);
 
   // A receipt's day is its order's completion day (the copy kept on the receipt if the order itself was deleted).
-  const day = `coalesce(o.completed_at, r.kept_completed_at)`;
-  const base = `FROM payment_receipts r LEFT JOIN orders o ON o.id = r.order_id
-                 WHERE ${day} >= ? AND ${day} < ? AND (o.status = 'completed' OR o.id IS NULL OR r.order_deleted = 1)`;
+  const day = sql`coalesce(o.completed_at, r.kept_completed_at)`;
+  const base = sql`FROM payment_receipts r LEFT JOIN orders o ON o.id = r.order_id
+                 WHERE ${day} >= ${range.from} AND ${day} < ${range.until} AND (o.status = 'completed' OR o.id IS NULL OR r.order_deleted)`;
 
-  const receiptCount = (client.prepare(`SELECT count(*) AS n ${base}`).get(...args) as { n: number }).n;
-  const receiptMethods = (client.prepare(`SELECT DISTINCT r.method AS m ${base} ORDER BY r.method`).all(...args) as { m: string }[]).map((r) => r.m);
+  const [counted] = await db.execute<{ n: number }>(sql`SELECT count(*) AS n ${base}`);
+  const receiptMethods = (await db.execute<{ m: string }>(sql`SELECT DISTINCT r.method AS m ${base} ORDER BY r.method`)).map((r) => r.m);
   const banks = [...bankNames, ...receiptMethods.filter((m) => !bankNames.includes(m))];
 
   // Total by bank, from the payment split of completed orders.
-  const placeholders = bankNames.map(() => '?').join(',');
+  const bankList = sql.join(bankNames.map((n) => sql`${n}`), sql`, `);
+  const completedInRange = sql`status = 'completed' AND completed_at >= ${range.from} AND completed_at < ${range.until}`;
   const byBank = bankNames.length
-    ? (
-        client
-          .prepare(
-            `SELECT method, sum(cents) AS cents FROM (
-               SELECT payment_method_1 AS method, payment_amount_1_cents AS cents FROM orders WHERE status = 'completed' AND completed_at >= ? AND completed_at < ? AND payment_method_1 IN (${placeholders})
-               UNION ALL
-               SELECT payment_method_2, payment_amount_2_cents FROM orders WHERE status = 'completed' AND completed_at >= ? AND completed_at < ? AND payment_method_2 IN (${placeholders})
-             ) GROUP BY method ORDER BY cents DESC, method`,
-          )
-          .all(...args, ...bankNames, ...args, ...bankNames) as { method: string; cents: number }[]
-      )
+    ? [
+        ...(await db.execute<{ method: string; cents: number }>(sql`
+          SELECT method, sum(cents) AS cents FROM (
+            SELECT payment_method_1 AS method, payment_amount_1_cents AS cents FROM orders WHERE ${completedInRange} AND payment_method_1 IN (${bankList})
+            UNION ALL
+            SELECT payment_method_2, payment_amount_2_cents FROM orders WHERE ${completedInRange} AND payment_method_2 IN (${bankList})
+          ) AS paid GROUP BY method ORDER BY cents DESC NULLS LAST, method`)),
+      ]
     : [];
 
   // Bank payments with no photo, from the day photos were first taken.
-  const photosSince = (client.prepare(`SELECT min(coalesce(o.completed_at, r.kept_completed_at)) AS t FROM payment_receipts r LEFT JOIN orders o ON o.id = r.order_id`).get() as { t: string | null }).t;
-  const rules = loadReceiptRules(app.db);
+  const [first] = await db.execute<{ t: string | null }>(
+    sql`SELECT min(coalesce(o.completed_at, r.kept_completed_at)) AS t FROM payment_receipts r LEFT JOIN orders o ON o.id = r.order_id`,
+  );
+  const photosSince = first!.t;
+  const rules = await loadReceiptRules(db);
   const missing: MissingRow[] = [];
   if (bankNames.length) {
-    const candidates = client
-      .prepare(
-        `SELECT o.id, o.table_no, o.completed_at, o.completed_by_name, o.payment_method_1 AS m1, o.payment_amount_1_cents AS a1, o.payment_method_2 AS m2, o.payment_amount_2_cents AS a2,
-                (SELECT group_concat(r.method, char(31)) FROM payment_receipts r WHERE r.order_id = o.id) AS photo_methods
-           FROM orders o
-          WHERE o.status = 'completed' AND o.completed_at >= ? AND o.completed_at < ? AND o.completed_at >= ? AND (o.payment_method_1 IN (${placeholders}) OR o.payment_method_2 IN (${placeholders}))
-          ORDER BY o.completed_at DESC, o.id DESC`,
-      )
-      .all(...args, photosSince ?? range.from, ...bankNames, ...bankNames) as {
+    const candidates = await db.execute<{
       id: number;
       table_no: string;
       completed_at: string;
@@ -114,7 +112,13 @@ export function receiptsReport(app: AppContext, viewer: Viewer, range: DayRange,
       m2: string | null;
       a2: number | null;
       photo_methods: string | null;
-    }[];
+    }>(sql`
+      SELECT o.id, o.table_no, o.completed_at, o.completed_by_name, o.payment_method_1 AS m1, o.payment_amount_1_cents AS a1, o.payment_method_2 AS m2, o.payment_amount_2_cents AS a2,
+             (SELECT string_agg(r.method, chr(31)) FROM payment_receipts r WHERE r.order_id = o.id) AS photo_methods
+        FROM orders o
+       WHERE o.status = 'completed' AND o.completed_at >= ${range.from} AND o.completed_at < ${range.until} AND o.completed_at >= ${photosSince ?? range.from}
+             AND (o.payment_method_1 IN (${bankList}) OR o.payment_method_2 IN (${bankList}))
+       ORDER BY o.completed_at DESC, o.id DESC`);
     for (const o of candidates) {
       if (!orderNeedsReceipt(o.table_no, rules)) continue;
       const photos = new Set((o.photo_methods ?? '').split('\u001f'));
@@ -128,19 +132,18 @@ export function receiptsReport(app: AppContext, viewer: Viewer, range: DayRange,
 
   const bank = opts.bank ?? '';
   const q = (opts.q ?? '').trim().slice(0, 100);
-  const filter = [bank ? 'AND r.method = ?' : '', q ? `AND (lower(coalesce(o.table_no, r.kept_table_no, '')) LIKE ? ESCAPE '\\' OR lower(coalesce(o.waiter_name, r.kept_waiter_name, '')) LIKE ? ESCAPE '\\' OR lower(coalesce(o.completed_by_name, r.kept_completed_by_name, '')) LIKE ? ESCAPE '\\')` : ''].join(' ');
-  const filterArgs = [...(bank ? [bank] : []), ...(q ? [likePattern(q), likePattern(q), likePattern(q)] : [])];
-  const total = (client.prepare(`SELECT count(*) AS n ${base} ${filter}`).get(...args, ...filterArgs) as { n: number }).n;
+  const pattern = likePattern(q);
+  const filter = sql`${bank ? sql`AND r.method = ${bank}` : sql``} ${
+    q
+      ? sql`AND (lower(coalesce(o.table_no, r.kept_table_no, '')) LIKE ${pattern} ESCAPE '\\' OR lower(coalesce(o.waiter_name, r.kept_waiter_name, '')) LIKE ${pattern} ESCAPE '\\' OR lower(coalesce(o.completed_by_name, r.kept_completed_by_name, '')) LIKE ${pattern} ESCAPE '\\')`
+      : sql``
+  }`;
+  const [matching] = await db.execute<{ n: number }>(sql`SELECT count(*) AS n ${base} ${filter}`);
+  const total = matching!.n;
   const pageCount = Math.max(1, Math.ceil(total / RECEIPTS_PAGE_SIZE));
   const page = Math.min(Math.max(1, Math.trunc(opts.page ?? 1) || 1), pageCount);
   const rows = (
-    client
-      .prepare(
-        `SELECT r.id, r.method, r.expected_amount_cents AS cents, r.captured_by_name AS taken_by, r.captured_at AS taken_at, ${day} AS completed_at,
-                coalesce(o.table_no, r.kept_table_no, '') AS table_no, coalesce(o.waiter_name, r.kept_waiter_name) AS waitress, coalesce(o.completed_by_name, r.kept_completed_by_name) AS completed_by
-           ${base} ${filter} ORDER BY ${day} DESC, r.id DESC LIMIT ? OFFSET ?`,
-      )
-      .all(...args, ...filterArgs, RECEIPTS_PAGE_SIZE, (page - 1) * RECEIPTS_PAGE_SIZE) as {
+    await db.execute<{
       id: number;
       method: string;
       cents: number;
@@ -150,12 +153,15 @@ export function receiptsReport(app: AppContext, viewer: Viewer, range: DayRange,
       table_no: string;
       waitress: string | null;
       completed_by: string | null;
-    }[]
+    }>(sql`
+      SELECT r.id, r.method, r.expected_amount_cents AS cents, r.captured_by_name AS taken_by, r.captured_at AS taken_at, ${day} AS completed_at,
+             coalesce(o.table_no, r.kept_table_no, '') AS table_no, coalesce(o.waiter_name, r.kept_waiter_name) AS waitress, coalesce(o.completed_by_name, r.kept_completed_by_name) AS completed_by
+        ${base} ${filter} ORDER BY ${day} DESC, r.id DESC LIMIT ${RECEIPTS_PAGE_SIZE} OFFSET ${(page - 1) * RECEIPTS_PAGE_SIZE}`)
   ).map((r) => ({ id: r.id, completedAt: r.completed_at, table: r.table_no, bank: r.method, amountCents: r.cents, waitress: r.waitress, completedBy: r.completed_by, takenBy: r.taken_by, takenAt: r.taken_at }));
 
   return {
     range,
-    cards: { receipts: receiptCount, totalByBankCents: byBank.reduce((a, b) => a + b.cents, 0), byBank: byBank.map((b) => ({ method: b.method, cents: b.cents })), noPhoto: missing.length },
+    cards: { receipts: counted!.n, totalByBankCents: byBank.reduce((a, b) => a + b.cents, 0), byBank: byBank.map((b) => ({ method: b.method, cents: b.cents })), noPhoto: missing.length },
     banks,
     list: { bank, q, page, pageCount, first: total === 0 ? 0 : (page - 1) * RECEIPTS_PAGE_SIZE + 1, last: (page - 1) * RECEIPTS_PAGE_SIZE + rows.length, total, rows },
     missing,

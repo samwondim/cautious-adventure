@@ -5,7 +5,7 @@
  * suite, against a copy of the data only: it places and rejects one order, and adds and deletes one waitress.
  *
  *   npm run build
- *   DATABASE_PATH=data/dev/origin-dev.db STORAGE_DIR=data/dev/storage npx next start -p 3100
+ *   DATABASE_URL=postgres://%2Ftmp/origin_dev STORAGE_DIR=data/dev/storage npx next start -p 3100
  *
  * The accounts file has one `role name pin` per line (admin, cashier, kitchen). PINs are never printed.
  */

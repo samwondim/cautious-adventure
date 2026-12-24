@@ -8,7 +8,7 @@ let app: TestApp;
 let admin: Person, cashier: Person, netsi: Person, kitchen: Person;
 
 beforeEach(async () => {
-  app = createTestApp();
+  app = await createTestApp();
   admin = await addAndLogin(app, 'admin', 'admin');
   cashier = await addAndLogin(app, 'cashier', 'cashier');
   netsi = await addAndLogin(app, 'netsi', 'waitress');
@@ -19,9 +19,9 @@ afterEach(() => app.cleanup());
 describe('waitress_manual_toggle', () => {
   it('switches waitress ordering on and off for admin and cashier, and answers the new state', async () => {
     expect((await post('waitress_manual_toggle', cashier, { enabled: true })).body).toEqual({ ok: true, enabled: true });
-    expect(getSetting(app.db, 'waitress_manual_order')).toBe('1');
+    expect(await getSetting(app.db, 'waitress_manual_order')).toBe('1');
     expect((await post('waitress_manual_toggle', admin, { enabled: false })).body).toEqual({ ok: true, enabled: false });
-    expect(getSetting(app.db, 'waitress_manual_order')).toBe('0');
+    expect(await getSetting(app.db, 'waitress_manual_order')).toBe('0');
     expect((await post('waitress_manual_toggle', admin, { enabled: 1 })).body.enabled).toBe(true);
   });
 
@@ -41,7 +41,7 @@ describe('waitress_manual_toggle', () => {
 
 describe('no_receipt_names', () => {
   it('GET returns the stored list to admin, cashier and waitress', async () => {
-    setSetting(app, 'no_receipt_names', 'Beu, Lomi');
+    await setSetting(app, 'no_receipt_names', 'Beu, Lomi');
     for (const who of [admin, cashier, netsi]) expect((await get('no_receipt_names', who)).body).toEqual({ ok: true, names: 'Beu, Lomi' });
   });
 
@@ -53,9 +53,9 @@ describe('no_receipt_names', () => {
 
   it('POST normalises the list to "Beu, Lomi" form and stores it', async () => {
     expect((await post('no_receipt_names', cashier, { names: '  Beu ,lomi,,  KLIK   Express , BEU ' })).body).toEqual({ ok: true, names: 'Beu, lomi, KLIK Express' });
-    expect(getSetting(app.db, 'no_receipt_names')).toBe('Beu, lomi, KLIK Express');
+    expect(await getSetting(app.db, 'no_receipt_names')).toBe('Beu, lomi, KLIK Express');
     expect((await post('no_receipt_names', admin, { names: '' })).body).toEqual({ ok: true, names: '' });
-    expect(getSetting(app.db, 'no_receipt_names')).toBe('');
+    expect(await getSetting(app.db, 'no_receipt_names')).toBe('');
   });
 
   it('POST is admin and cashier only', async () => {
@@ -70,15 +70,15 @@ describe('no_receipt_names', () => {
     expect(ok.length).toBeLessThanOrEqual(500);
     expect((await post('no_receipt_names', admin, { names: ok })).body.ok).toBe(true);
     expect(await post('no_receipt_names', admin, { names: 'x'.repeat(501) })).toMatchObject({ status: 400, body: { ok: false, error: 'list_too_long' } });
-    expect(getSetting(app.db, 'no_receipt_names')).toBe(ok);
+    expect(await getSetting(app.db, 'no_receipt_names')).toBe(ok);
     expect((await post('no_receipt_names', admin, { names: 'x'.repeat(500) })).body.ok).toBe(true);
   });
 
   it('a saved list changes which orders need a receipt', async () => {
     await post('no_receipt_names', admin, { names: 'Lomi' });
     const { addOrder } = await import('../helpers/seed');
-    addOrder(app, { table: 'LOMI 8824', waiterId: netsi.id });
-    addOrder(app, { table: 'KLIK', waiterId: netsi.id });
+    await addOrder(app, { table: 'LOMI 8824', waiterId: netsi.id });
+    await addOrder(app, { table: 'KLIK', waiterId: netsi.id });
     const orders = (await get('get_orders', admin)).body.orders as { table_no: string; needs_receipt: boolean }[];
     expect(orders.map((o) => [o.table_no, o.needs_receipt])).toEqual([['LOMI 8824', false], ['KLIK', true]]);
   });

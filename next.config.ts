@@ -1,8 +1,6 @@
 import type { NextConfig } from 'next';
 
 const nextConfig: NextConfig = {
-  // better-sqlite3 is a native module: keep it out of the server bundle.
-  serverExternalPackages: ['better-sqlite3'],
   // Tailwind v4 through the Turbopack loader (the Next 16 way, app/getting-started/css.md).
   turbopack: {
     rules: {

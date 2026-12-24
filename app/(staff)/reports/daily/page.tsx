@@ -17,7 +17,7 @@ export default async function DailyReportPage({ searchParams }: { searchParams: 
 
   const app = await pageAppContext();
   const { range, error } = resolveRange({ start: param(query.start), end: param(query.end) }, app.now());
-  const report = dailyReport(app, access.staff, range, { method: param(query.method), page: Number(param(query.page)) || 1 });
+  const report = await dailyReport(app, access.staff, range, { method: param(query.method), page: Number(param(query.page)) || 1 });
   return <DailyReportView report={report} error={error} />;
 }
 

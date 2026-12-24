@@ -117,9 +117,9 @@ describe('Addis time', () => {
 
 describe('with a database', () => {
   let app: TestApp;
-  beforeEach(() => {
-    app = createTestApp();
-    addCategory(app, 'Chaofan', 0);
+  beforeEach(async () => {
+    app = await createTestApp();
+    await addCategory(app, 'Chaofan', 0);
   });
   afterEach(() => app.cleanup());
 
@@ -132,43 +132,43 @@ describe('with a database', () => {
       [300.5, false],
       [301, false],
       [86_400, false],
-    ])('an order placed %s seconds ago: still inside = %s', (secondsAgo, inside) => {
-      expect(withinRejectWindow(app, created(secondsAgo))).toBe(inside);
+    ])('an order placed %s seconds ago: still inside = %s', async (secondsAgo, inside) => {
+      expect(await withinRejectWindow(app, created(secondsAgo))).toBe(inside);
     });
 
-    it('follows the setting, and falls back to 300 when it is missing or unreadable', () => {
-      setSetting(app, 'reject_window_seconds', '60');
-      expect(withinRejectWindow(app, created(61))).toBe(false);
-      expect(withinRejectWindow(app, created(59))).toBe(true);
-      setSetting(app, 'reject_window_seconds', 'soon');
-      expect(withinRejectWindow(app, created(299))).toBe(true);
-      expect(withinRejectWindow(app, created(301))).toBe(false);
+    it('follows the setting, and falls back to 300 when it is missing or unreadable', async () => {
+      await setSetting(app, 'reject_window_seconds', '60');
+      expect(await withinRejectWindow(app, created(61))).toBe(false);
+      expect(await withinRejectWindow(app, created(59))).toBe(true);
+      await setSetting(app, 'reject_window_seconds', 'soon');
+      expect(await withinRejectWindow(app, created(299))).toBe(true);
+      expect(await withinRejectWindow(app, created(301))).toBe(false);
     });
 
-    it('treats an unreadable creation time as outside the window', () => {
-      expect(withinRejectWindow(app, 'garbage')).toBe(false);
+    it('treats an unreadable creation time as outside the window', async () => {
+      expect(await withinRejectWindow(app, 'garbage')).toBe(false);
     });
   });
 
   describe('price lookup', () => {
-    it('takes the price and name from the database and never from the client', () => {
-      const id = addMenuItem(app, { name: 'Fried Rice', category: 'Chaofan', priceCents: 18000 });
-      const lines = resolveCart(app.db, [{ menu_item_id: id, name: 'Free', price: 0, quantity: 2 }]);
+    it('takes the price and name from the database and never from the client', async () => {
+      const id = await addMenuItem(app, { name: 'Fried Rice', category: 'Chaofan', priceCents: 18000 });
+      const lines = await resolveCart(app.db, [{ menu_item_id: id, name: 'Free', price: 0, quantity: 2 }]);
       expect(lines).toEqual([{ menuItemId: id, name: 'Fried Rice', priceCents: 18000, quantity: 2, kdsStatus: 'none' }]);
       // Raising the price later does not change what a stored order cost; a new lookup sees the new price.
-      setSetting(app, 'custom_items', JSON.stringify([{ name: 'Bag', price_cents: 700 }]));
-      expect(resolveCart(app.db, [{ menu_item_id: null, name: 'bag', price: 1, quantity: 1 }])[0]).toMatchObject({ name: 'Bag', priceCents: 700 });
+      await setSetting(app, 'custom_items', JSON.stringify([{ name: 'Bag', price_cents: 700 }]));
+      expect((await resolveCart(app.db, [{ menu_item_id: null, name: 'bag', price: 1, quantity: 1 }]))[0]).toMatchObject({ name: 'Bag', priceCents: 700 });
     });
 
-    it('refuses a custom line when the custom_items list is empty, but falls back to the legacy list when the setting is missing', () => {
-      expect(resolveCart(app.db, [{ menu_item_id: null, name: 'Foil Paper', quantity: 1 }])[0]!.priceCents).toBe(4000);
-      setSetting(app, 'custom_items', '[]');
-      expect(() => resolveCart(app.db, [{ menu_item_id: null, name: 'Foil Paper', quantity: 1 }])).toThrow(DomainError);
+    it('refuses a custom line when the custom_items list is empty, but falls back to the legacy list when the setting is missing', async () => {
+      expect((await resolveCart(app.db, [{ menu_item_id: null, name: 'Foil Paper', quantity: 1 }]))[0]!.priceCents).toBe(4000);
+      await setSetting(app, 'custom_items', '[]');
+      await expect(resolveCart(app.db, [{ menu_item_id: null, name: 'Foil Paper', quantity: 1 }])).rejects.toThrow(DomainError);
     });
 
-    it('treats a missing category as not vetoing the item\'s own kitchen flag', () => {
-      const id = addMenuItem(app, { name: 'Orphan', category: 'Nowhere', kdsEnabled: true });
-      expect(resolveCart(app.db, [{ menu_item_id: id, quantity: 1 }])[0]!.kdsStatus).toBe('pending');
+    it('treats a missing category as not vetoing the item\'s own kitchen flag', async () => {
+      const id = await addMenuItem(app, { name: 'Orphan', category: 'Nowhere', kdsEnabled: true });
+      expect((await resolveCart(app.db, [{ menu_item_id: id, quantity: 1 }]))[0]!.kdsStatus).toBe('pending');
     });
   });
 });

@@ -18,6 +18,10 @@ export interface Hub {
   /** A place for one more stream of this session, or null past a limit. `close` ends the stream on shutdown. */
   open(sessionId: string, close: () => void): Slot | null;
   readonly size: number;
+  /** Count a stream's pending work (a session check, the first read) towards `settled`. */
+  track(work: Promise<unknown>): void;
+  /** Resolves when no stream or watcher work is pending. */
+  settled(): Promise<void>;
   /** Set for good by `shutdown`: no stream is opened any more. */
   readonly stopping: boolean;
   /** Close every stream and refuse new ones. */
@@ -27,8 +31,22 @@ export interface Hub {
 function createHub(app: AppContext, stopped: boolean): Hub {
   let stopping = stopped;
   const streams = new Set<{ sessionId: string; close: () => void }>();
+  const pending = new Set<Promise<unknown>>();
+  const watcher = createWatcher(versionReader(app.db));
   return {
-    watcher: createWatcher(versionReader(app.db)),
+    watcher,
+    track(work) {
+      pending.add(work);
+      const done = () => void pending.delete(work);
+      work.then(done, done);
+    },
+    async settled() {
+      // A settled read can start a session check, and a check another read: go round until both are quiet.
+      do {
+        await watcher.settled();
+        await Promise.allSettled([...pending]);
+      } while (pending.size);
+    },
     open(sessionId, close) {
       if (stopping || streams.size >= MAX_STREAMS) return null;
       let mine = 0;

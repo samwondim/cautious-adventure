@@ -1,5 +1,5 @@
 import { asc, eq, isNull, sql } from 'drizzle-orm';
-import type { Db } from '../../db/client';
+import type { Executor } from './tx';
 import { menuCategories, menuItems } from '../../db/schema';
 import { menuImageUrl } from './menu-writes';
 import { birr } from './time';
@@ -18,15 +18,14 @@ export interface MenuItemJson {
 }
 
 /** Menu items that are not soft-deleted, in category order, then item order, then id. */
-export function listMenu(db: Db): MenuItemJson[] {
-  const rows = db
+export async function listMenu(db: Executor): Promise<MenuItemJson[]> {
+  const rows = await db
     .select({ item: menuItems })
     .from(menuItems)
     .leftJoin(menuCategories, eq(menuCategories.name, menuItems.category))
     .where(isNull(menuItems.deletedAt))
     // A category missing from menu_categories sorts last.
-    .orderBy(asc(sql`coalesce(${menuCategories.sortOrder}, 2147483647)`), asc(menuItems.sortOrder), asc(menuItems.id))
-    .all();
+    .orderBy(asc(sql`coalesce(${menuCategories.sortOrder}, 2147483647)`), asc(menuItems.sortOrder), asc(menuItems.id));
   return rows.map(({ item }) => ({
     id: item.id,
     name: item.name,

@@ -3,19 +3,19 @@ import type { Executor } from './tx';
 import { settings } from '../../db/schema';
 import { DEFAULT_SETTINGS } from '../import/defaults';
 
-export function getSetting(db: Executor, key: string): string | null {
-  return db.select({ v: settings.value }).from(settings).where(eq(settings.key, key)).get()?.v ?? null;
+export async function getSetting(db: Executor, key: string): Promise<string | null> {
+  return (await db.select({ v: settings.value }).from(settings).where(eq(settings.key, key)))[0]?.v ?? null;
 }
 
-export function setSetting(db: Executor, key: string, value: string): void {
-  db.insert(settings).values({ key, value }).onConflictDoUpdate({ target: settings.key, set: { value } }).run();
+export async function setSetting(db: Executor, key: string, value: string): Promise<void> {
+  await db.insert(settings).values({ key, value }).onConflictDoUpdate({ target: settings.key, set: { value } });
 }
 
 export const DEFAULT_REJECT_WINDOW_SECONDS = 300;
 
 /** Seconds a cashier may still reject an order or remove an item after it was placed. */
-export function rejectWindowSeconds(db: Executor): number {
-  const raw = getSetting(db, 'reject_window_seconds')?.trim();
+export async function rejectWindowSeconds(db: Executor): Promise<number> {
+  const raw = (await getSetting(db, 'reject_window_seconds'))?.trim();
   const n = raw ? Number(raw) : NaN;
   return Number.isInteger(n) && n >= 0 ? n : DEFAULT_REJECT_WINDOW_SECONDS;
 }
@@ -28,7 +28,7 @@ export interface PaymentMethod {
 }
 
 /** The configured payment methods. A missing or unreadable setting falls back to the legacy four. */
-export function paymentMethods(db: Executor): PaymentMethod[] {
+export async function paymentMethods(db: Executor): Promise<PaymentMethod[]> {
   const parse = (raw: unknown): PaymentMethod[] | null => {
     if (!Array.isArray(raw)) return null;
     const out: PaymentMethod[] = [];
@@ -43,7 +43,7 @@ export function paymentMethods(db: Executor): PaymentMethod[] {
     }
     return out;
   };
-  const raw = getSetting(db, 'payment_methods');
+  const raw = await getSetting(db, 'payment_methods');
   if (raw) {
     try {
       const parsed = parse(JSON.parse(raw));
@@ -61,7 +61,7 @@ export interface CustomItem {
 }
 
 /** The configured custom lines (Foil Paper, Take-away Bag). A missing setting falls back to the legacy two. */
-export function customItems(db: Executor): CustomItem[] {
+export async function customItems(db: Executor): Promise<CustomItem[]> {
   const parse = (raw: unknown): CustomItem[] | null => {
     if (!Array.isArray(raw)) return null;
     const out: CustomItem[] = [];
@@ -72,7 +72,7 @@ export function customItems(db: Executor): CustomItem[] {
     }
     return out;
   };
-  const raw = getSetting(db, 'custom_items');
+  const raw = await getSetting(db, 'custom_items');
   if (raw) {
     try {
       const parsed = parse(JSON.parse(raw));

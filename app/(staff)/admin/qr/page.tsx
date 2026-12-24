@@ -13,5 +13,5 @@ export default async function QrPage() {
   const access = await getPageStaff(['admin'], '/admin/qr');
   if (!access.ok) return <NotAllowed role={access.staff.role} />;
   const app = await pageAppContext();
-  return <QrSheetView origin={publicOrigin(app, await headers())} scanKey={getScanKey(app.db)} tables={qrTables(app.db)} />;
+  return <QrSheetView origin={publicOrigin(app, await headers())} scanKey={await getScanKey(app.db)} tables={await qrTables(app.db)} />;
 }

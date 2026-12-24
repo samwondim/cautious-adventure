@@ -23,12 +23,12 @@ const SENT: Record<'waiter' | 'bill', string> = {
 export async function sendGuestRequest(input: { kind: 'waiter' | 'bill' }): Promise<ActionResult<{ message: string }>> {
   const parsed = z.object({ kind }).safeParse(input);
   if (!parsed.success) return failure('invalid_request');
-  const app = getAppContext();
-  const table = readTableCookie(app.db, (await cookies()).get(TABLE_COOKIE)?.value, app.now());
+  const app = await getAppContext();
+  const table = await readTableCookie(app.db, (await cookies()).get(TABLE_COOKIE)?.value, app.now());
   if (!table) return failure('no_table');
   const ip = clientIpFromHeaders(app, await headers());
-  return runDomain(() => {
-    createGuestRequest(app, { table: table.table, kind: parsed.data.kind, ip });
+  return runDomain(async () => {
+    await createGuestRequest(app, { table: table.table, kind: parsed.data.kind, ip });
     return { message: SENT[parsed.data.kind] };
   });
 }

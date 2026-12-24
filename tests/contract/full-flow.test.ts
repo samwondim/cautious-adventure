@@ -16,16 +16,16 @@ describe('cashier -> kitchen -> waitress receipt -> cashier completes', () => {
   let rice: number, steak: number, cola: number;
 
   beforeEach(async () => {
-    app = createTestApp();
+    app = await createTestApp();
     cashier = await addAndLogin(app, 'Elias', 'cashier', '1111');
     netsi = await addAndLogin(app, 'Netsi', 'waitress', '2222');
     kitchen = await addAndLogin(app, 'Kitchen', 'kitchen', '3333');
-    addCategory(app, 'Chaofan', 0, true);
-    addCategory(app, 'Drinks', 1, false);
-    rice = addMenuItem(app, { name: 'Fried Rice', category: 'Chaofan', priceCents: 45000, kdsEnabled: true, kdsColor: '#ff8800' });
-    steak = addMenuItem(app, { name: 'Steak', category: 'Chaofan', priceCents: 60000, kdsEnabled: true });
-    cola = addMenuItem(app, { name: 'Cola', category: 'Drinks', priceCents: 5000, kdsEnabled: true });
-    setSetting(app, 'no_receipt_names', 'Beu, Lomi');
+    await addCategory(app, 'Chaofan', 0, true);
+    await addCategory(app, 'Drinks', 1, false);
+    rice = await addMenuItem(app, { name: 'Fried Rice', category: 'Chaofan', priceCents: 45000, kdsEnabled: true, kdsColor: '#ff8800' });
+    steak = await addMenuItem(app, { name: 'Steak', category: 'Chaofan', priceCents: 60000, kdsEnabled: true });
+    cola = await addMenuItem(app, { name: 'Cola', category: 'Drinks', priceCents: 5000, kdsEnabled: true });
+    await setSetting(app, 'no_receipt_names', 'Beu, Lomi');
   });
 
   it('completes a split CBE + Cash order with a tip, with correct totals, kitchen log and receipt file', async () => {
@@ -86,7 +86,7 @@ describe('cashier -> kitchen -> waitress receipt -> cashier completes', () => {
     expect(done.body).toEqual({ ok: true });
 
     // The order.
-    const order = app.db.select().from(orders).where(eq(orders.id, orderId)).get()!;
+    const order = (await app.db.select().from(orders).where(eq(orders.id, orderId)))[0]!;
     expect(order).toMatchObject({
       status: 'completed',
       tableNo: '12',
@@ -105,15 +105,15 @@ describe('cashier -> kitchen -> waitress receipt -> cashier completes', () => {
     expect(order.paymentAmount1Cents! + order.paymentAmount2Cents!).toBe(order.grandTotalCents);
 
     // The kitchen log.
-    const log = app.db.select().from(kdsLog).where(eq(kdsLog.orderId, orderId)).orderBy(kdsLog.id).all();
+    const log = await app.db.select().from(kdsLog).where(eq(kdsLog.orderId, orderId)).orderBy(kdsLog.id);
     expect(log.map((l) => [l.itemName, l.quantity, l.prepSeconds, l.readyBy, l.tableNo])).toEqual([
       ['Fried Rice', 2, 240, 'Kitchen', '12'],
       ['Steak', 1, 300, 'Kitchen', '12'],
     ]);
-    expect(app.db.select({ s: orderItems.kdsStatus }).from(orderItems).where(eq(orderItems.orderId, orderId)).all().map((r) => r.s)).toEqual(['ready', 'ready', 'none', 'none']);
+    expect((await app.db.select({ s: orderItems.kdsStatus }).from(orderItems).where(eq(orderItems.orderId, orderId)).orderBy(orderItems.id)).map((r) => r.s)).toEqual(['ready', 'ready', 'none', 'none']);
 
     // The receipt file is in the test storage, linked from its row.
-    const receipt = app.db.select().from(paymentReceipts).where(eq(paymentReceipts.orderId, orderId)).get()!;
+    const receipt = (await app.db.select().from(paymentReceipts).where(eq(paymentReceipts.orderId, orderId)).orderBy(paymentReceipts.id))[0]!;
     expect(receipt).toMatchObject({ method: 'CBE', expectedAmountCents: 169000, capturedByName: 'Netsi', confirmed: true });
     const file = path.join(app.config.storageDir, 'receipts', receipt.imagePath);
     expect(existsSync(file)).toBe(true);
@@ -147,11 +147,11 @@ describe('cashier -> kitchen -> waitress receipt -> cashier completes', () => {
   it('lets the kitchen recall a finished ticket in one request while the cashier has not closed the order', async () => {
     const placed = await post('manual_order', cashier, { table_no: '4', waiter_id: netsi.id, items: [{ menu_item_id: rice, quantity: 1 }, { menu_item_id: steak, quantity: 1 }] });
     const orderId = placed.body.id as number;
-    const ids = app.db.select({ id: orderItems.id }).from(orderItems).where(eq(orderItems.orderId, orderId)).all().map((r) => r.id);
+    const ids = (await app.db.select({ id: orderItems.id }).from(orderItems).where(eq(orderItems.orderId, orderId)).orderBy(orderItems.id)).map((r) => r.id);
     for (const id of ids) await post('kds_ready', kitchen, { order_item_id: id, ready: true });
     expect(((await get('kds_recent', kitchen)).body.orders as { id: number; can_undo: boolean }[]).map((o) => [o.id, o.can_undo])).toEqual([[orderId, true]]);
     expect((await post('kds_ready', kitchen, { order_id: orderId, ready: false })).body.ok).toBe(true);
     expect(((await get('kds_orders', kitchen)).body.orders as { id: number }[]).map((o) => o.id)).toEqual([orderId]);
-    expect(app.db.select().from(kdsLog).all()).toHaveLength(0);
+    expect(await app.db.select().from(kdsLog).orderBy(kdsLog.id)).toHaveLength(0);
   });
 });

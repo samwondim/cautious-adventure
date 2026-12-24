@@ -8,7 +8,7 @@ const body = z.object({ id: z.coerce.number().int().positive() });
 
 export const toggle_public: LegacyEndpoint = {
   async POST(call) {
-    const auth = requireStaff(call, ['admin', 'cashier']);
+    const auth = await requireStaff(call, ['admin', 'cashier']);
     if (!auth.ok) return auth.response;
     const parsed = await parseJson(call, body);
     if (!parsed.ok) return parsed.response;

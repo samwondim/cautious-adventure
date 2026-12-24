@@ -3,7 +3,7 @@ import { createWatcher, type Versions } from '../../src/server/live/watcher';
 
 let current: Versions;
 let reads: number;
-const read = () => {
+const read = async () => {
   reads++;
   return { ...current };
 };
@@ -20,8 +20,8 @@ describe('createWatcher', () => {
     const watcher = createWatcher(read);
     await vi.advanceTimersByTimeAsync(2000);
     expect(reads).toBe(0);
-    const a = watcher.subscribe(() => undefined);
-    const b = watcher.subscribe(() => undefined);
+    const a = await watcher.subscribe(() => undefined);
+    const b = await watcher.subscribe(() => undefined);
     a.unsubscribe();
     expect(watcher.running).toBe(true);
     b.unsubscribe();
@@ -34,7 +34,7 @@ describe('createWatcher', () => {
   it('tells every listener which topics moved, within one interval, and only then', async () => {
     const watcher = createWatcher(read);
     const seen: string[][] = [];
-    const sub = watcher.subscribe((changed) => seen.push([...changed]));
+    const sub = await watcher.subscribe((changed) => seen.push([...changed]));
     expect(sub.versions.orders).toBe(0);
     await vi.advanceTimersByTimeAsync(1000);
     expect(seen).toEqual([]);
@@ -50,9 +50,9 @@ describe('createWatcher', () => {
   it('still tells the earlier listeners about a change that a later subscriber already read', async () => {
     const watcher = createWatcher(read);
     const first: number[] = [];
-    const a = watcher.subscribe((_, v) => first.push(v.requests));
+    const a = await watcher.subscribe((_, v) => first.push(v.requests));
     current.requests = 1;
-    const b = watcher.subscribe(() => undefined);
+    const b = await watcher.subscribe(() => undefined);
     expect(b.versions.requests).toBe(1);
     await vi.advanceTimersByTimeAsync(250);
     expect(first).toEqual([1]);
@@ -63,15 +63,15 @@ describe('createWatcher', () => {
   it('keeps going after a failed read or a listener that throws', async () => {
     const errors = vi.spyOn(console, 'error').mockImplementation(() => undefined);
     let fail = false;
-    const watcher = createWatcher(() => {
+    const watcher = createWatcher(async () => {
       if (fail) throw new Error('database is locked');
       return read();
     });
     const seen: number[] = [];
-    watcher.subscribe(() => {
+    await watcher.subscribe(() => {
       throw new Error('boom');
     });
-    watcher.subscribe((_, v) => seen.push(v.staff));
+    await watcher.subscribe((_, v) => seen.push(v.staff));
     fail = true;
     await vi.advanceTimersByTimeAsync(250);
     fail = false;

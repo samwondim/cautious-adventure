@@ -4,6 +4,7 @@
  * totals from the stored item rows, and reports a refusal by throwing a
  * `DomainError` (which rolls the transaction back).
  */
+import { writeTransaction } from '../../db/client';
 import { and, eq, sql } from 'drizzle-orm';
 import { orderEvents, orderItems, orders, paymentReceipts, staff } from '../../db/schema';
 import type { AppContext } from '../context';
@@ -18,6 +19,7 @@ import { loadReceiptRules, orderNeedsReceipt } from './receipt-rules';
 import { activeWaitresses } from './requests';
 import { getSetting, paymentMethods, rejectWindowSeconds } from './settings';
 import type { Executor } from './tx';
+import { errorMessage } from '../errors';
 
 export const TABLE_NO_MAX = 50;
 export const ADMIN_PIN_LOCKOUT_LIMIT = 5;
@@ -28,37 +30,34 @@ type Actor = SessionStaff;
 
 const sameTable = (a: string, b: string): boolean => a.trim().toLowerCase() === b.trim().toLowerCase();
 
-function waitressMayOrder(app: AppContext): boolean {
-  return getSetting(app.db, 'waitress_manual_order') === '1';
+async function waitressMayOrder(app: AppContext): Promise<boolean> {
+  return await getSetting(app.db, 'waitress_manual_order') === '1';
 }
 
 /** True while a cashier may still reject the order or remove its items, by the server clock. */
-export function withinRejectWindow(app: AppContext, createdAt: string): boolean {
+export async function withinRejectWindow(app: AppContext, createdAt: string, db: Executor = app.db): Promise<boolean> {
   const created = Date.parse(createdAt);
   if (Number.isNaN(created)) return false;
-  return app.now().getTime() - created <= rejectWindowSeconds(app.db) * 1000;
+  return app.now().getTime() - created <= await rejectWindowSeconds(db) * 1000;
 }
 
-function insertLines(tx: Executor, orderId: number, lines: CartLine[], now: Date): void {
+async function insertLines(tx: Executor, orderId: number, lines: CartLine[], now: Date): Promise<void> {
   for (const l of lines) {
-    tx.insert(orderItems)
-      .values({ orderId, menuItemId: l.menuItemId, itemName: l.name, priceCents: l.priceCents, quantity: l.quantity, kdsStatus: l.kdsStatus, kdsSentAt: now.toISOString() })
-      .run();
+    await tx.insert(orderItems)
+      .values({ orderId, menuItemId: l.menuItemId, itemName: l.name, priceCents: l.priceCents, quantity: l.quantity, kdsStatus: l.kdsStatus, kdsSentAt: now.toISOString() });
   }
 }
 
 /** Recompute `items_total_cents` and `grand_total_cents` from the stored rows. Returns the items total. */
-function recomputeTotals(tx: Executor, orderId: number): number {
+async function recomputeTotals(tx: Executor, orderId: number): Promise<number> {
   const total =
-    tx
+    (await tx
       .select({ t: sql<number>`coalesce(sum(${orderItems.priceCents} * ${orderItems.quantity}), 0)` })
       .from(orderItems)
-      .where(eq(orderItems.orderId, orderId))
-      .get()?.t ?? 0;
-  tx.update(orders)
+      .where(eq(orderItems.orderId, orderId)))[0]?.t ?? 0;
+  await tx.update(orders)
     .set({ itemsTotalCents: total, grandTotalCents: sql`${total} + ${orders.tipCents}` })
-    .where(eq(orders.id, orderId))
-    .run();
+    .where(eq(orders.id, orderId));
   return total;
 }
 
@@ -70,13 +69,13 @@ export interface ManualOrderInput {
   waiterId: number;
 }
 
-export function placeManualOrder(app: AppContext, actor: Actor, input: ManualOrderInput): { id: number } {
-  if (actor.role === 'waitress' && !waitressMayOrder(app)) throw new DomainError('waitress_cannot_order');
+export async function placeManualOrder(app: AppContext, actor: Actor, input: ManualOrderInput): Promise<{ id: number }> {
+  if (actor.role === 'waitress' && !await waitressMayOrder(app)) throw new DomainError('waitress_cannot_order');
   const tableNo = input.tableNo.trim();
   if (!tableNo || tableNo.length > TABLE_NO_MAX) throw new DomainError('table_required');
 
-  return app.db.transaction((tx) => {
-    const lines = resolveCart(tx, input.items);
+  return writeTransaction(app.db, async (tx) => {
+    const lines = await resolveCart(tx, input.items);
 
     let waiterId: number | null;
     let waiterName: string | null;
@@ -84,22 +83,22 @@ export function placeManualOrder(app: AppContext, actor: Actor, input: ManualOrd
       waiterId = actor.id;
       waiterName = actor.name;
     } else if (input.waiterId > 0) {
-      const waiter = activeWaitresses(tx).find((w) => w.id === input.waiterId);
+      const waiter = (await activeWaitresses(tx)).find((w) => w.id === input.waiterId);
       if (!waiter) throw new DomainError('waiter_invalid');
       waiterId = waiter.id;
       waiterName = waiter.name;
     } else {
-      if (activeWaitresses(tx).length > 0) throw new DomainError('waiter_required');
+      if ((await activeWaitresses(tx)).length > 0) throw new DomainError('waiter_required');
       waiterId = null;
       waiterName = null;
     }
 
-    const open = tx.select().from(orders).where(eq(orders.status, 'pending')).all().find((o) => sameTable(o.tableNo, tableNo));
+    const open = (await tx.select().from(orders).where(eq(orders.status, 'pending')).orderBy(orders.id)).find((o) => sameTable(o.tableNo, tableNo));
     if (open) throw new DomainError('table_in_use', { table_no: open.tableNo, waiter_name: open.waiterName });
 
     const now = app.now();
     const total = lines.reduce((a, l) => a + l.priceCents * l.quantity, 0);
-    const order = tx
+    const order = (await tx
       .insert(orders)
       .values({
         tableNo,
@@ -111,41 +110,40 @@ export function placeManualOrder(app: AppContext, actor: Actor, input: ManualOrd
         waiterId,
         waiterName,
       })
-      .returning({ id: orders.id })
-      .get();
-    insertLines(tx, order.id, lines, now);
+      .returning({ id: orders.id }))[0]!;
+    await insertLines(tx, order.id, lines, now);
     return { id: order.id };
   });
 }
 
 // ---- update_order -----------------------------------------------------------
 
-function loadPending(tx: Executor, orderId: number) {
-  const order = tx.select().from(orders).where(eq(orders.id, orderId)).get();
+async function loadPending(tx: Executor, orderId: number) {
+  const order = (await tx.select().from(orders).where(eq(orders.id, orderId)))[0];
   if (!order || order.status !== 'pending') throw new DomainError('order_not_editable');
   return order;
 }
 
-export function addItemsToOrder(app: AppContext, actor: Actor, input: { orderId: number; items: unknown }): void {
-  if (actor.role === 'waitress' && !waitressMayOrder(app)) throw new DomainError('not_allowed');
-  app.db.transaction((tx) => {
-    const order = loadPending(tx, input.orderId);
+export async function addItemsToOrder(app: AppContext, actor: Actor, input: { orderId: number; items: unknown }): Promise<void> {
+  if (actor.role === 'waitress' && !await waitressMayOrder(app)) throw new DomainError('not_allowed');
+  await writeTransaction(app.db, async (tx) => {
+    const order = await loadPending(tx, input.orderId);
     if (actor.role === 'waitress' && order.waiterId !== actor.id) throw new DomainError('not_allowed');
     // Each add becomes new rows: a line already cooked keeps its own kitchen state.
-    insertLines(tx, order.id, resolveCart(tx, input.items), app.now());
-    recomputeTotals(tx, order.id);
+    await insertLines(tx, order.id, await resolveCart(tx, input.items), app.now());
+    await recomputeTotals(tx, order.id);
   });
 }
 
-export function removeOrderItem(app: AppContext, actor: Actor, input: { orderItemId: number }): void {
+export async function removeOrderItem(app: AppContext, actor: Actor, input: { orderItemId: number }): Promise<void> {
   if (actor.role === 'waitress') throw new DomainError('not_allowed');
-  app.db.transaction((tx) => {
-    const item = tx.select().from(orderItems).where(eq(orderItems.id, input.orderItemId)).get();
+  await writeTransaction(app.db, async (tx) => {
+    const item = (await tx.select().from(orderItems).where(eq(orderItems.id, input.orderItemId)))[0];
     if (!item) throw new DomainError('order_not_editable');
-    const order = loadPending(tx, item.orderId);
-    if (actor.role !== 'admin' && !withinRejectWindow(app, order.createdAt)) throw new DomainError('admin_required');
+    const order = await loadPending(tx, item.orderId);
+    if (actor.role !== 'admin' && !await withinRejectWindow(app, order.createdAt, tx)) throw new DomainError('admin_required');
 
-    tx.insert(orderEvents)
+    await tx.insert(orderEvents)
       .values({
         orderId: order.id,
         orderItemId: item.id,
@@ -155,24 +153,23 @@ export function removeOrderItem(app: AppContext, actor: Actor, input: { orderIte
         valueCents: item.priceCents * item.quantity,
         staffId: actor.id,
         at: app.now().toISOString(),
-      })
-      .run();
-    tx.delete(orderItems).where(eq(orderItems.id, item.id)).run();
+      });
+    await tx.delete(orderItems).where(eq(orderItems.id, item.id));
     // The order stays pending even with no items left; the legacy data has such an order (#11012).
-    recomputeTotals(tx, order.id);
+    await recomputeTotals(tx, order.id);
   });
 }
 
-export function reduceItemQuantity(app: AppContext, actor: Actor, input: { orderItemId: number; quantity: number }): void {
+export async function reduceItemQuantity(app: AppContext, actor: Actor, input: { orderItemId: number; quantity: number }): Promise<void> {
   if (actor.role !== 'admin') throw new DomainError(actor.role === 'cashier' ? 'admin_required' : 'not_allowed');
-  app.db.transaction((tx) => {
-    const item = tx.select().from(orderItems).where(eq(orderItems.id, input.orderItemId)).get();
+  await writeTransaction(app.db, async (tx) => {
+    const item = (await tx.select().from(orderItems).where(eq(orderItems.id, input.orderItemId)))[0];
     if (!item) throw new DomainError('order_not_editable');
-    const order = loadPending(tx, item.orderId);
+    const order = await loadPending(tx, item.orderId);
     if (!Number.isInteger(input.quantity) || input.quantity < 1 || input.quantity >= item.quantity) throw new DomainError('invalid_quantity');
 
     const reducedBy = item.quantity - input.quantity;
-    tx.insert(orderEvents)
+    await tx.insert(orderEvents)
       .values({
         orderId: order.id,
         orderItemId: item.id,
@@ -182,10 +179,9 @@ export function reduceItemQuantity(app: AppContext, actor: Actor, input: { order
         valueCents: item.priceCents * reducedBy,
         staffId: actor.id,
         at: app.now().toISOString(),
-      })
-      .run();
-    tx.update(orderItems).set({ quantity: input.quantity }).where(eq(orderItems.id, item.id)).run();
-    recomputeTotals(tx, order.id);
+      });
+    await tx.update(orderItems).set({ quantity: input.quantity }).where(eq(orderItems.id, item.id));
+    await recomputeTotals(tx, order.id);
   });
 }
 
@@ -193,11 +189,10 @@ export function reduceItemQuantity(app: AppContext, actor: Actor, input: { order
 
 /** Does the PIN belong to any active admin? */
 async function matchesAnAdminPin(app: AppContext, pin: string): Promise<boolean> {
-  const admins = app.db
+  const admins = await app.db
     .select({ hash: staff.pinHash })
     .from(staff)
-    .where(and(eq(staff.role, 'admin'), eq(staff.active, true), sql`${staff.deletedAt} is null`, sql`${staff.pinHash} is not null`))
-    .all();
+    .where(and(eq(staff.role, 'admin'), eq(staff.active, true), sql`${staff.deletedAt} is null`, sql`${staff.pinHash} is not null`));
   for (const a of admins) if (a.hash && (await verifyPin(pin, a.hash))) return true;
   return false;
 }
@@ -205,27 +200,27 @@ async function matchesAnAdminPin(app: AppContext, pin: string): Promise<boolean>
 export async function rejectOrder(app: AppContext, actor: Actor, input: { orderId: number; adminPin?: string }): Promise<void> {
   if (actor.role !== 'admin' && actor.role !== 'cashier') throw new DomainError('not_allowed');
 
-  const order = app.db.select().from(orders).where(eq(orders.id, input.orderId)).get();
+  const order = (await app.db.select().from(orders).where(eq(orders.id, input.orderId)))[0];
   if (!order || order.status !== 'pending') throw new DomainError('order_not_found_or_completed');
 
   // A cashier past the reject window needs an admin to vouch with a PIN. Wrong guesses count toward lockout.
-  if (actor.role === 'cashier' && !withinRejectWindow(app, order.createdAt)) {
+  if (actor.role === 'cashier' && !await withinRejectWindow(app, order.createdAt)) {
     if (!input.adminPin) throw new DomainError('admin_pin_required');
-    const gate = beginAttempt(app.db, [{ key: `adminpin:${actor.id}`, limit: ADMIN_PIN_LOCKOUT_LIMIT }], app.now());
+    const gate = await beginAttempt(app.db, [{ key: `adminpin:${actor.id}`, limit: ADMIN_PIN_LOCKOUT_LIMIT }], app.now());
     if (gate.locked) throw new DomainError('too_many_attempts', { retry_after_seconds: gate.retryAfterSeconds });
     if (!(await matchesAnAdminPin(app, input.adminPin))) throw new DomainError('wrong_admin_pin');
     // A correct admin PIN forgets the earlier wrong tries too, as the master reset does.
-    clearAttempts(app.db, `adminpin:${actor.id}`);
+    await clearAttempts(app.db, `adminpin:${actor.id}`);
   }
 
-  app.db.transaction((tx) => {
-    const fresh = tx.select().from(orders).where(eq(orders.id, order.id)).get();
+  await writeTransaction(app.db, async (tx) => {
+    const fresh = (await tx.select().from(orders).where(eq(orders.id, order.id)))[0];
     if (!fresh || fresh.status !== 'pending') throw new DomainError('order_not_found_or_completed');
     const at = app.now().toISOString();
-    tx.update(orders).set({ status: 'cancelled', cancelledById: actor.id, cancelledAt: at }).where(eq(orders.id, order.id)).run();
-    tx.insert(orderEvents).values({ orderId: order.id, kind: 'order_rejected', valueCents: fresh.grandTotalCents, staffId: actor.id, at }).run();
+    await tx.update(orders).set({ status: 'cancelled', cancelledById: actor.id, cancelledAt: at }).where(eq(orders.id, order.id));
+    await tx.insert(orderEvents).values({ orderId: order.id, kind: 'order_rejected', valueCents: fresh.grandTotalCents, staffId: actor.id, at });
   });
-  runHook(app, { orderId: order.id, outcome: 'cancelled', staffId: actor.id, staffName: actor.name });
+  await runHook(app, { orderId: order.id, outcome: 'cancelled', staffId: actor.id, staffName: actor.name });
 }
 
 // ---- complete_order ----------------------------------------------------------
@@ -246,16 +241,16 @@ export function paymentSummary(methods: string[], amountsCents: number[]): strin
   return methods.map((m, i) => `${m}: ${formatBirrAmount(amountsCents[i]!)} Br`).join(' + ');
 }
 
-export function completeOrder(app: AppContext, actor: Actor, input: CompleteOrderInput): void {
+export async function completeOrder(app: AppContext, actor: Actor, input: CompleteOrderInput): Promise<void> {
   if (actor.role === 'waitress') throw new DomainError('waitress_cannot_complete');
   if (actor.role !== 'admin' && actor.role !== 'cashier') throw new DomainError('not_allowed');
 
-  app.db.transaction((tx) => {
-    const order = tx.select().from(orders).where(eq(orders.id, input.orderId)).get();
+  await writeTransaction(app.db, async (tx) => {
+    const order = (await tx.select().from(orders).where(eq(orders.id, input.orderId)))[0];
     if (!order || order.status !== 'pending') throw new DomainError('order_not_found_or_completed');
 
     // Payment methods: one or two, different, all configured.
-    const configured = paymentMethods(app.db);
+    const configured = await paymentMethods(tx);
     const { methods } = input;
     if (methods.length < 1 || methods.length > 2 || new Set(methods).size !== methods.length) throw new DomainError('invalid_payment_method');
     const chosen = methods.map((m) => configured.find((c) => c.name === m));
@@ -269,7 +264,7 @@ export function completeOrder(app: AppContext, actor: Actor, input: CompleteOrde
     const tipWaiter = input.tipWaiter.trim();
     if (tipCents > 0 && !tipWaiter) throw new DomainError('tip_waiter_required');
 
-    const itemsTotal = recomputeTotals(tx, order.id);
+    const itemsTotal = await recomputeTotals(tx, order.id);
     if (itemsTotal <= 0) throw new DomainError('empty_cart');
     const grand = itemsTotal + tipCents;
 
@@ -285,19 +280,18 @@ export function completeOrder(app: AppContext, actor: Actor, input: CompleteOrde
     }
 
     // A bank payment needs its receipt photo, unless the caller is an admin or the table is exempt.
-    if (actor.role !== 'admin' && orderNeedsReceipt(order.tableNo, loadReceiptRules(app.db))) {
+    if (actor.role !== 'admin' && orderNeedsReceipt(order.tableNo, await loadReceiptRules(tx))) {
       for (const method of chosen) {
         if (!method!.needsReceipt) continue;
-        const has = tx
+        const has = (await tx
           .select({ id: paymentReceipts.id })
           .from(paymentReceipts)
-          .where(and(eq(paymentReceipts.orderId, order.id), eq(paymentReceipts.method, method!.name)))
-          .get();
+          .where(and(eq(paymentReceipts.orderId, order.id), eq(paymentReceipts.method, method!.name))))[0];
         if (!has) throw new DomainError('receipt_required');
       }
     }
 
-    tx.update(orders)
+    await tx.update(orders)
       .set({
         status: 'completed',
         itemsTotalCents: itemsTotal,
@@ -314,17 +308,16 @@ export function completeOrder(app: AppContext, actor: Actor, input: CompleteOrde
         completedById: actor.id,
         completedByName: actor.name,
       })
-      .where(eq(orders.id, order.id))
-      .run();
+      .where(eq(orders.id, order.id));
   });
-  runHook(app, { orderId: input.orderId, outcome: 'completed', staffId: actor.id, staffName: actor.name });
+  await runHook(app, { orderId: input.orderId, outcome: 'completed', staffId: actor.id, staffName: actor.name });
 }
 
-function runHook(app: AppContext, event: Parameters<typeof onOrderClosed>[1]): void {
+async function runHook(app: AppContext, event: Parameters<typeof onOrderClosed>[1]): Promise<void> {
   try {
-    onOrderClosed(app, event);
+    await onOrderClosed(app, event);
   } catch (err) {
-    console.error('onOrderClosed failed:', err instanceof Error ? err.message : 'unknown error');
+    console.error('onOrderClosed failed:', errorMessage(err));
   }
 }
 

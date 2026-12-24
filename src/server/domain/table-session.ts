@@ -7,7 +7,7 @@
  * the key makes every cookie handed out before it invalid at once.
  */
 import { createHash, createHmac, randomBytes, timingSafeEqual } from 'node:crypto';
-import type { Db } from '../../db/client';
+import type { Executor } from './tx';
 import { getSetting, setSetting } from './settings';
 
 export const TABLE_COOKIE = 'origin_table';
@@ -25,21 +25,21 @@ export function cleanTableLabel(raw: unknown): string | null {
   return /^[\p{L}\p{N} ._#-]+$/u.test(label) ? label : null;
 }
 
-export function getScanKey(db: Db): string | null {
-  const key = getSetting(db, SCAN_KEY_SETTING)?.trim();
+export async function getScanKey(db: Executor): Promise<string | null> {
+  const key = (await getSetting(db, SCAN_KEY_SETTING))?.trim();
   return key ? key : null;
 }
 
 /** Make a new scan key (also the first one, when none is set). Every old QR code and table cookie stops working. */
-export function rotateScanKey(db: Db): void {
-  setSetting(db, SCAN_KEY_SETTING, randomBytes(18).toString('base64url'));
+export async function rotateScanKey(db: Executor): Promise<void> {
+  await setSetting(db, SCAN_KEY_SETTING, randomBytes(18).toString('base64url'));
 }
 
 const digest = (value: string): Buffer => createHash('sha256').update(value).digest();
 
 /** Constant-time comparison of the key in a QR link with the stored one. False when no key is set. */
-export function scanKeyMatches(db: Db, candidate: unknown): boolean {
-  const key = getScanKey(db);
+export async function scanKeyMatches(db: Executor, candidate: unknown): Promise<boolean> {
+  const key = await getScanKey(db);
   if (key === null || typeof candidate !== 'string') return false;
   return timingSafeEqual(digest(candidate), digest(key));
 }
@@ -47,16 +47,16 @@ export function scanKeyMatches(db: Db, candidate: unknown): boolean {
 const sign = (key: string, payload: string): string => createHmac('sha256', key).update(`origin-table-v1:${payload}`).digest('base64url');
 
 /** The cookie value for a table, valid for 4 hours from `now`. Null when no scan key is set. */
-export function signTableCookie(db: Db, table: string, now: Date): string | null {
-  const key = getScanKey(db);
+export async function signTableCookie(db: Executor, table: string, now: Date): Promise<string | null> {
+  const key = await getScanKey(db);
   if (key === null) return null;
   const payload = Buffer.from(JSON.stringify({ t: table, e: Math.floor(now.getTime() / 1000) + TABLE_SESSION_SECONDS }), 'utf8').toString('base64url');
   return `${payload}.${sign(key, payload)}`;
 }
 
 /** The table a cookie names, or null when it is missing, forged, expired, or signed with an older key. */
-export function readTableCookie(db: Db, value: string | null | undefined, now: Date): { table: string; expiresAt: Date } | null {
-  const key = getScanKey(db);
+export async function readTableCookie(db: Executor, value: string | null | undefined, now: Date): Promise<{ table: string; expiresAt: Date } | null> {
+  const key = await getScanKey(db);
   if (key === null || typeof value !== 'string' || value.length > 400) return null;
   const dot = value.indexOf('.');
   if (dot < 1) return null;

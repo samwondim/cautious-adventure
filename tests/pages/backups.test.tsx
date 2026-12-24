@@ -17,8 +17,8 @@ import BackupsPage from '../../app/(staff)/admin/backups/page';
 import { GET as downloadBackup } from '../../app/api/admin/backups/[id]/route';
 
 let app: TestApp;
-beforeEach(() => {
-  app = createTestApp();
+beforeEach(async () => {
+  app = await createTestApp();
   resetRequest();
 });
 afterEach(() => app.cleanup());
@@ -31,7 +31,7 @@ describe('/admin/backups', () => {
     for (const role of ['cashier', 'waitress'] as const) {
       resetRequest();
       await signInAs(app, `User ${role}`, role);
-      expect(text(await html(BackupsPage()))).toContain('Not allowed');
+      expect(text(await html(await BackupsPage()))).toContain('Not allowed');
     }
     resetRequest();
     await signInAs(app, 'Cook', 'kitchen');
@@ -40,7 +40,7 @@ describe('/admin/backups', () => {
 
   it('says there are no backups yet, with the download button and the disk use', async () => {
     await signInAs(app, 'Boss', 'admin');
-    const markup = await html(BackupsPage());
+    const markup = await html(await BackupsPage());
     const plain = text(markup);
     expect(plain).toContain('No backups yet. One is created automatically the next time an order is completed or cancelled.');
     expect(plain).toContain('Download backup');
@@ -51,27 +51,27 @@ describe('/admin/backups', () => {
 
   it('lists snapshots and auto-log files with type, time, size and a download link by row id', async () => {
     await signInAs(app, 'Boss', 'admin');
-    const snap = createSnapshot(app, 'manual');
+    const snap = await createSnapshot(app, 'manual');
     mkdirSync(dir(), { recursive: true });
     writeFileSync(path.join(dir(), 'autolog-2026-12.jsonl'), '{"a":1}\n');
-    const row = app.db.insert(backups).values({ kind: 'autolog', file: 'autolog-2026-12.jsonl', sizeBytes: 8, createdAt: '2026-12-21T08:00:00.000Z' }).returning({ id: backups.id }).get();
-    const markup = await html(BackupsPage());
+    const row = (await app.db.insert(backups).values({ kind: 'autolog', file: 'autolog-2026-12.jsonl', sizeBytes: 8, createdAt: '2026-12-21T08:00:00.000Z' }).returning({ id: backups.id }))[0];
+    const markup = await html(await BackupsPage());
     const plain = text(markup);
     expect(plain).toContain(snap.jsonFile);
     expect(plain).toContain('Snapshot');
     expect(plain).toContain('Auto-log');
     expect(markup).toContain(`href="/api/admin/backups/${snap.id}"`);
-    expect(markup).toContain(`href="/api/admin/backups/${row.id}"`);
+    expect(markup).toContain(`href="/api/admin/backups/${row!.id}"`);
     expect(markup).toContain(`aria-label="Download ${snap.jsonFile}"`);
-    expect(markup).not.toContain('.db"'); // the SQLite copy is not offered
+    expect(markup).not.toContain('.db"'); // the database copy is not offered
   });
 
   it('marks a row whose file is gone and offers no link for it', async () => {
     await signInAs(app, 'Boss', 'admin');
-    const gone = app.db.insert(backups).values({ kind: 'snapshot', file: 'snapshot_manual_2026-01-01_000000.json', sizeBytes: 10 }).returning({ id: backups.id }).get();
-    const markup = await html(BackupsPage());
+    const gone = (await app.db.insert(backups).values({ kind: 'snapshot', file: 'snapshot_manual_2026-01-01_000000.json', sizeBytes: 10 }).returning({ id: backups.id }))[0];
+    const markup = await html(await BackupsPage());
     expect(text(markup)).toContain('File missing');
-    expect(markup).not.toContain(`/api/admin/backups/${gone.id}`);
+    expect(markup).not.toContain(`/api/admin/backups/${gone!.id}`);
   });
 });
 
@@ -83,18 +83,18 @@ describe('GET /api/admin/backups/:id', () => {
     waitress = await addAndLogin(app, 'waitress', 'waitress', '3456');
     kitchen = await addAndLogin(app, 'kitchen', 'kitchen', '4567');
   });
-  const get = (id: string, who: Person | null) =>
+  const get = async (id: string, who: Person | null) =>
     downloadBackup(new Request(`http://localhost:3000/api/admin/backups/${id}`, { headers: { host: 'localhost:3000', ...(who ? { cookie: who.cookie } : {}) } }), { params: Promise.resolve({ id }) });
 
   it('is for the admin only', async () => {
-    const snap = createSnapshot(app, 'manual');
+    const snap = await createSnapshot(app, 'manual');
     expect((await get(String(snap.id), null)).status).toBe(401);
     for (const who of [cashier, waitress, kitchen]) expect((await get(String(snap.id), who)).status).toBe(403);
     expect((await get(String(snap.id), admin)).status).toBe(200);
   });
 
   it('streams exactly the stored file as an attachment', async () => {
-    const snap = createSnapshot(app, 'manual');
+    const snap = await createSnapshot(app, 'manual');
     const res = await get(String(snap.id), admin);
     expect(res.headers.get('content-type')).toBe('application/json; charset=utf-8');
     expect(res.headers.get('content-disposition')).toBe(`attachment; filename="${snap.jsonFile}"`);
@@ -108,8 +108,8 @@ describe('GET /api/admin/backups/:id', () => {
   it('serves an auto-log file as newline-delimited JSON', async () => {
     mkdirSync(dir(), { recursive: true });
     writeFileSync(path.join(dir(), 'autolog-2026-12.jsonl'), '{"a":1}\n');
-    const row = app.db.insert(backups).values({ kind: 'autolog', file: 'autolog-2026-12.jsonl', sizeBytes: 8 }).returning({ id: backups.id }).get();
-    const res = await get(String(row.id), admin);
+    const row = (await app.db.insert(backups).values({ kind: 'autolog', file: 'autolog-2026-12.jsonl', sizeBytes: 8 }).returning({ id: backups.id }))[0];
+    const res = await get(String(row!.id), admin);
     expect(res.headers.get('content-type')).toContain('application/x-ndjson');
     expect(await res.text()).toBe('{"a":1}\n');
   });
@@ -124,16 +124,16 @@ describe('GET /api/admin/backups/:id', () => {
     mkdirSync(dir(), { recursive: true });
     writeFileSync(path.join(app.config.storageDir, 'secret.json'), '{"secret":true}');
     for (const file of ['../secret.json', '..\\secret.json', '/etc/passwd', 'a/b.json', 'snapshot x.json', 'snapshot_manual.db', 'notes.txt', '.hidden.json']) {
-      const row = app.db.insert(backups).values({ kind: 'snapshot', file, sizeBytes: 1 }).returning({ id: backups.id }).get();
-      const res = await get(String(row.id), admin);
+      const row = (await app.db.insert(backups).values({ kind: 'snapshot', file, sizeBytes: 1 }).returning({ id: backups.id }))[0];
+      const res = await get(String(row!.id), admin);
       expect(res.status, file).toBe(404);
-      expect(await openBackupFile(app, row.id)).toEqual({ ok: false, error: 'not_found' });
+      expect(await openBackupFile(app, row!.id)).toEqual({ ok: false, error: 'not_found' });
     }
   });
 
   it('answers not_found for a row whose file was deleted', async () => {
-    const row = app.db.insert(backups).values({ kind: 'snapshot', file: 'snapshot_manual_2026-01-01_000000.json', sizeBytes: 10 }).returning({ id: backups.id }).get();
-    expect((await get(String(row.id), admin)).status).toBe(404);
+    const row = (await app.db.insert(backups).values({ kind: 'snapshot', file: 'snapshot_manual_2026-01-01_000000.json', sizeBytes: 10 }).returning({ id: backups.id }))[0];
+    expect((await get(String(row!.id), admin)).status).toBe(404);
   });
 });
 

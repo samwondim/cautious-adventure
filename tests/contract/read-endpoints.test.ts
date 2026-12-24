@@ -3,13 +3,14 @@ import { afterEach, beforeEach, describe, expect, it } from 'vitest';
 import { requests } from '../../src/db/schema';
 import { callLegacy, cookieFrom, loginCall, createTestApp, type TestApp } from '../helpers/app';
 import { addCategory, addMenuItem, addOrder, addReceipt, addRequest, setSetting } from '../helpers/seed';
+import { query } from '../helpers/database';
 
 let app: TestApp;
 const ck: Record<string, string> = {};
 const id: Record<string, number> = {};
 
 async function addAndLogin(name: string, role: 'admin' | 'cashier' | 'waitress' | 'kitchen') {
-  id[name] = app.addStaff({ name, pin: '1234', role });
+  id[name] = await app.addStaff({ name, pin: '1234', role });
   ck[name] = cookieFrom((await loginCall(name, '1234')).setCookie);
 }
 
@@ -17,7 +18,7 @@ const get = (name: string, who: string | null) => callLegacy(name, { method: 'GE
 const iso = (secondsAgo: number) => new Date(app.now().getTime() - secondsAgo * 1000).toISOString();
 
 beforeEach(async () => {
-  app = createTestApp();
+  app = await createTestApp();
   await addAndLogin('admin', 'admin');
   await addAndLogin('cashier', 'cashier');
   await addAndLogin('netsi', 'waitress');
@@ -75,15 +76,15 @@ describe('authentication and roles', () => {
 
 describe('get_menu', () => {
   it('lists non-deleted items by category order, then item order, then id, with the legacy flags and Birr prices', async () => {
-    addCategory(app, 'Drinks', 2, false);
-    addCategory(app, 'Chaofan', 0);
-    addCategory(app, 'Extras', 3);
-    addMenuItem(app, { name: 'Cola', category: 'Drinks', priceCents: 5000, kdsEnabled: false });
-    const b = addMenuItem(app, { name: 'Chef\'s Noodles', category: 'Chaofan', priceCents: 25050, sortOrder: 2, kdsEnabled: true, kdsColor: '#ff0000', inStock: false, showPublic: false, description: 'Spicy' });
-    const a = addMenuItem(app, { name: 'Fried Rice', category: 'Chaofan', priceCents: 18000, sortOrder: 1 });
-    addMenuItem(app, { name: 'Gone', category: 'Chaofan', deletedAt: iso(10) });
-    addMenuItem(app, { name: 'Orphan', category: 'No Such Category' });
-    addMenuItem(app, { name: 'Bag', category: 'Extras', priceCents: 3000 });
+    await addCategory(app, 'Drinks', 2, false);
+    await addCategory(app, 'Chaofan', 0);
+    await addCategory(app, 'Extras', 3);
+    await addMenuItem(app, { name: 'Cola', category: 'Drinks', priceCents: 5000, kdsEnabled: false });
+    const b = await addMenuItem(app, { name: 'Chef\'s Noodles', category: 'Chaofan', priceCents: 25050, sortOrder: 2, kdsEnabled: true, kdsColor: '#ff0000', inStock: false, showPublic: false, description: 'Spicy' });
+    const a = await addMenuItem(app, { name: 'Fried Rice', category: 'Chaofan', priceCents: 18000, sortOrder: 1 });
+    await addMenuItem(app, { name: 'Gone', category: 'Chaofan', deletedAt: iso(10) });
+    await addMenuItem(app, { name: 'Orphan', category: 'No Such Category' });
+    await addMenuItem(app, { name: 'Bag', category: 'Extras', priceCents: 3000 });
 
     for (const who of everyone) {
       const res = await get('get_menu', who);
@@ -96,22 +97,22 @@ describe('get_menu', () => {
   });
 
   it('breaks ties inside one category and sort order by id', async () => {
-    addCategory(app, 'Chaofan', 0);
-    const first = addMenuItem(app, { name: 'B', category: 'Chaofan' });
-    const second = addMenuItem(app, { name: 'A', category: 'Chaofan' });
+    await addCategory(app, 'Chaofan', 0);
+    const first = await addMenuItem(app, { name: 'B', category: 'Chaofan' });
+    const second = await addMenuItem(app, { name: 'A', category: 'Chaofan' });
     const items = (await get('get_menu', 'cashier')).body.items as { id: number }[];
     expect(items.map((i) => i.id)).toEqual([first, second]);
   });
 });
 
 describe('get_orders', () => {
-  beforeEach(() => {
-    setSetting(app, 'no_receipt_names', 'Beu, Lomi');
-    setSetting(app, 'waitress_manual_order', '1');
+  beforeEach(async () => {
+    await setSetting(app, 'no_receipt_names', 'Beu, Lomi');
+    await setSetting(app, 'waitress_manual_order', '1');
   });
 
   it('returns pending orders only, oldest first, with items, receipts and the legacy field set', async () => {
-    const o1 = addOrder(app, {
+    const o1 = await addOrder(app, {
       table: '9',
       createdAt: iso(125),
       waiterId: id.netsi,
@@ -123,10 +124,10 @@ describe('get_orders', () => {
         { name: 'Cola', priceCents: 5000, quantity: 1, kds: 'none' },
       ],
     });
-    const rc = addReceipt(app, o1, id.netsi!, 'CBE', 'rc_a.jpg');
-    addOrder(app, { table: '10', createdAt: iso(300) }); // older, listed first
-    addOrder(app, { table: '11', status: 'completed', completedAt: iso(5) });
-    addOrder(app, { table: '12', status: 'cancelled' });
+    const rc = await addReceipt(app, o1, id.netsi!, 'CBE', 'rc_a.jpg');
+    await addOrder(app, { table: '10', createdAt: iso(300) }); // older, listed first
+    await addOrder(app, { table: '11', status: 'completed', completedAt: iso(5) });
+    await addOrder(app, { table: '12', status: 'cancelled' });
 
     const res = await get('get_orders', 'admin');
     expect(res.body.waitress_manual).toBe(true);
@@ -152,23 +153,23 @@ describe('get_orders', () => {
   });
 
   it('computes age_seconds from the server clock', async () => {
-    addOrder(app, { createdAt: iso(60) });
+    await addOrder(app, { createdAt: iso(60) });
     app.advance(30);
     const orders = (await get('get_orders', 'cashier')).body.orders as { age_seconds: number }[];
     expect(orders[0]!.age_seconds).toBe(90);
   });
 
   it('reports waitress_manual from the setting', async () => {
-    setSetting(app, 'waitress_manual_order', '0');
+    await setSetting(app, 'waitress_manual_order', '0');
     expect((await get('get_orders', 'cashier')).body.waitress_manual).toBe(false);
-    app.db.$client.prepare("delete from settings where setting_key = 'waitress_manual_order'").run();
+    await query(app.db, "delete from settings where setting_key = 'waitress_manual_order'");
     expect((await get('get_orders', 'cashier')).body.waitress_manual).toBe(false);
   });
 
   it('a waitress sees only the orders that carry her id; cashier and admin see all', async () => {
-    const mine = addOrder(app, { table: '9', waiterId: id.netsi, waiterName: 'netsi' });
-    addOrder(app, { table: '18', waiterId: id.addisu, waiterName: 'addisu' });
-    addOrder(app, { table: '20' }); // no waitress at all
+    const mine = await addOrder(app, { table: '9', waiterId: id.netsi, waiterName: 'netsi' });
+    await addOrder(app, { table: '18', waiterId: id.addisu, waiterName: 'addisu' });
+    await addOrder(app, { table: '20' }); // no waitress at all
     const ids = async (who: string) => ((await get('get_orders', who)).body.orders as { id: number }[]).map((o) => o.id);
 
     expect(await ids('netsi')).toEqual([mine]);
@@ -182,15 +183,15 @@ describe('get_orders', () => {
   });
 
   it('needs_receipt follows no_receipt_names and the payment_methods setting', async () => {
-    addOrder(app, { table: 'Lomi 8540' });
-    addOrder(app, { table: '7' });
+    await addOrder(app, { table: 'Lomi 8540' });
+    await addOrder(app, { table: '7' });
     const need = async () => Object.fromEntries(((await get('get_orders', 'admin')).body.orders as { table_no: string; needs_receipt: boolean }[]).map((o) => [o.table_no, o.needs_receipt]));
     expect(await need()).toEqual({ 'Lomi 8540': false, '7': true });
 
-    setSetting(app, 'no_receipt_names', '');
+    await setSetting(app, 'no_receipt_names', '');
     expect(await need()).toEqual({ 'Lomi 8540': true, '7': true });
 
-    setSetting(app, 'payment_methods', JSON.stringify([{ name: 'Cash', needs_receipt: false }]));
+    await setSetting(app, 'payment_methods', JSON.stringify([{ name: 'Cash', needs_receipt: false }]));
     expect(await need()).toEqual({ 'Lomi 8540': false, '7': false });
   });
 });
@@ -201,12 +202,12 @@ describe('get_completed', () => {
     addOrder(app, { table, status: 'completed', completedAt, ...extra });
 
   it('returns only orders completed in the current Addis day, newest first, and is half-open at both ends', async () => {
-    done('before-midnight', '2026-12-20T20:59:59.999Z');
-    const first = done('midnight', '2026-12-20T21:00:00.000Z');
-    const mid = done('midday', '2026-12-21T09:00:00.000Z');
-    done('next-midnight', '2026-12-21T21:00:00.000Z');
-    addOrder(app, { table: 'pending', status: 'pending' });
-    addOrder(app, { table: 'cancelled', status: 'cancelled', completedAt: '2026-12-21T09:30:00.000Z' });
+    await done('before-midnight', '2026-12-20T20:59:59.999Z');
+    const first = await done('midnight', '2026-12-20T21:00:00.000Z');
+    const mid = await done('midday', '2026-12-21T09:00:00.000Z');
+    await done('next-midnight', '2026-12-21T21:00:00.000Z');
+    await addOrder(app, { table: 'pending', status: 'pending' });
+    await addOrder(app, { table: 'cancelled', status: 'cancelled', completedAt: '2026-12-21T09:30:00.000Z' });
 
     const res = await get('get_completed', 'cashier');
     expect(res.body.ok).toBe(true);
@@ -217,8 +218,8 @@ describe('get_completed', () => {
   });
 
   it('rolls over at Addis midnight, not UTC midnight', async () => {
-    setSetting(app, 'session_limit_seconds', '86400'); // the clock jumps by hours below
-    done('late', '2026-12-21T20:30:00.000Z');
+    await setSetting(app, 'session_limit_seconds', '86400'); // the clock jumps by hours below
+    await done('late', '2026-12-21T20:30:00.000Z');
     app.clock.current = new Date('2026-12-21T20:59:00.000Z'); // 23:59 in Addis: still the 21st
     expect(((await get('get_completed', 'admin')).body.orders as unknown[]).length).toBe(1);
     app.clock.current = new Date('2026-12-21T21:01:00.000Z'); // 00:01 on the 22nd
@@ -226,8 +227,8 @@ describe('get_completed', () => {
   });
 
   it('is scoped for a waitress', async () => {
-    done('9', '2026-12-21T07:00:00.000Z', { waiterId: id.netsi, waiterName: 'netsi' });
-    done('18', '2026-12-21T07:10:00.000Z', { waiterId: id.addisu, waiterName: 'addisu' });
+    await done('9', '2026-12-21T07:00:00.000Z', { waiterId: id.netsi, waiterName: 'netsi' });
+    await done('18', '2026-12-21T07:10:00.000Z', { waiterId: id.addisu, waiterName: 'addisu' });
     const tables = async (who: string) => ((await get('get_completed', who)).body.orders as { table_no: string }[]).map((o) => o.table_no);
     expect(await tables('netsi')).toEqual(['9']);
     expect(await tables('admin')).toEqual(['18', '9']);
@@ -236,24 +237,24 @@ describe('get_completed', () => {
 
 describe('get_requests, clear_request and get_waiters', () => {
   it('lists uncleared requests; clear_request removes one and is idempotent', async () => {
-    const a = addRequest(app, 'The Bill', '7');
-    addRequest(app, 'Waiter', '8', iso(30));
+    const a = await addRequest(app, 'The Bill', '7');
+    await addRequest(app, 'Waiter', '8', iso(30));
     expect((await get('get_requests', 'cashier')).body).toEqual({ ok: true, requests: [{ id: a, type: 'The Bill', table_no: '7' }] });
 
     const first = await callLegacy('clear_request', { body: { id: a }, cookie: ck.cashier });
     expect(first.body).toEqual({ ok: true });
-    const stamped = app.db.select().from(requests).where(eq(requests.id, a)).get()!.clearedAt;
+    const stamped = (await app.db.select().from(requests).where(eq(requests.id, a)))[0]!.clearedAt;
     expect(stamped).toBe(app.now().toISOString());
     expect((await get('get_requests', 'cashier')).body.requests).toEqual([]);
 
     app.advance(60);
     expect((await callLegacy('clear_request', { body: { id: a }, cookie: ck.admin })).body).toEqual({ ok: true });
-    expect(app.db.select().from(requests).where(eq(requests.id, a)).get()!.clearedAt).toBe(stamped); // not overwritten
+    expect((await app.db.select().from(requests).where(eq(requests.id, a)))[0]!.clearedAt).toBe(stamped); // not overwritten
     expect((await callLegacy('clear_request', { body: { id: 99999 }, cookie: ck.admin })).body).toEqual({ ok: true });
   });
 
   it('clear_request is refused to the kitchen account, checks the body, and needs the Origin header', async () => {
-    const a = addRequest(app, 'The Bill', '7');
+    const a = await addRequest(app, 'The Bill', '7');
     expect((await callLegacy('clear_request', { body: { id: a }, cookie: ck.kitchen })).body.error).toBe('not_allowed');
     expect((await callLegacy('clear_request', { body: { id: a } })).body.error).toBe('not_authenticated');
     expect((await callLegacy('clear_request', { body: { id: 'x' }, cookie: ck.admin })).body.error).toBe('invalid_request');
@@ -262,15 +263,15 @@ describe('get_requests, clear_request and get_waiters', () => {
   });
 
   it('a waitress can clear a table request', async () => {
-    const a = addRequest(app, 'The Bill', '7');
+    const a = await addRequest(app, 'The Bill', '7');
     expect((await callLegacy('clear_request', { body: { id: a }, cookie: ck.netsi })).body).toEqual({ ok: true });
     expect((await get('get_requests', 'cashier')).body.requests).toEqual([]);
   });
 
   it('get_waiters lists active, non-deleted waitresses only', async () => {
-    app.addStaff({ name: 'Inactive', role: 'waitress', active: false });
-    app.addStaff({ name: 'Removed', role: 'waitress', deleted: true });
-    app.addStaff({ name: 'Cashier2', role: 'cashier' });
+    await app.addStaff({ name: 'Inactive', role: 'waitress', active: false });
+    await app.addStaff({ name: 'Removed', role: 'waitress', deleted: true });
+    await app.addStaff({ name: 'Cashier2', role: 'cashier' });
     for (const who of ['admin', 'cashier']) {
       expect((await get('get_waiters', who)).body).toEqual({
         ok: true,
@@ -285,8 +286,8 @@ describe('get_requests, clear_request and get_waiters', () => {
 
 describe('kds_orders', () => {
   it('lists pending orders with at least one pending kitchen item, with only pending and ready items', async () => {
-    const color = addMenuItem(app, { name: 'Noodles', category: 'Chaofan', kdsEnabled: true, kdsColor: '#aa0000' });
-    const open = addOrder(app, {
+    const color = await addMenuItem(app, { name: 'Noodles', category: 'Chaofan', kdsEnabled: true, kdsColor: '#aa0000' });
+    const open = await addOrder(app, {
       table: '9',
       createdAt: iso(200),
       waiterName: 'netsi',
@@ -296,10 +297,10 @@ describe('kds_orders', () => {
         { name: 'Cola', kds: 'none' },
       ],
     });
-    addOrder(app, { table: 'allready', items: [{ kds: 'ready', readyAt: iso(10) }] });
-    addOrder(app, { table: 'drinksonly', items: [{ kds: 'none' }] });
-    addOrder(app, { table: 'done', status: 'completed', completedAt: iso(1), items: [{ kds: 'pending' }] });
-    addOrder(app, { table: 'void', status: 'cancelled', items: [{ kds: 'pending' }] });
+    await addOrder(app, { table: 'allready', items: [{ kds: 'ready', readyAt: iso(10) }] });
+    await addOrder(app, { table: 'drinksonly', items: [{ kds: 'none' }] });
+    await addOrder(app, { table: 'done', status: 'completed', completedAt: iso(1), items: [{ kds: 'pending' }] });
+    await addOrder(app, { table: 'void', status: 'cancelled', items: [{ kds: 'pending' }] });
 
     for (const who of ['admin', 'cashier', 'kitchen']) {
       const res = await get('kds_orders', who);
@@ -329,8 +330,8 @@ describe('kds_recent', () => {
     addOrder(app, { table, items: [{ name: 'Dish', kds: 'ready', readyAt: iso(secondsAgo) }, { name: 'Cola', kds: 'none' }], ...extra });
 
   it('lists fully ready orders from the last two hours, newest first, with can_undo, kitchen items only', async () => {
-    const older = ready('older', 3600);
-    const newer = addOrder(app, {
+    const older = await ready('older', 3600);
+    const newer = await addOrder(app, {
       table: 'newer',
       waiterName: 'netsi',
       items: [
@@ -339,7 +340,7 @@ describe('kds_recent', () => {
         { name: 'Cola', kds: 'none' },
       ],
     });
-    const closed = ready('closed', 1800, { status: 'completed', completedAt: iso(1000) });
+    const closed = await ready('closed', 1800, { status: 'completed', completedAt: iso(1000) });
 
     const res = await get('kds_recent', 'kitchen');
     const list = res.body.orders as Record<string, unknown>[];
@@ -361,23 +362,23 @@ describe('kds_recent', () => {
   });
 
   it('leaves out orders with an item still pending, with no kitchen item, older than 2 hours, or cancelled', async () => {
-    addOrder(app, { table: 'mixed', items: [{ kds: 'ready', readyAt: iso(10) }, { kds: 'pending' }] });
-    addOrder(app, { table: 'nokitchen', items: [{ kds: 'none' }] });
-    ready('stale', 2 * 3600 + 1);
-    ready('void', 60, { status: 'cancelled' });
-    ready('edge', 2 * 3600 - 1);
+    await addOrder(app, { table: 'mixed', items: [{ kds: 'ready', readyAt: iso(10) }, { kds: 'pending' }] });
+    await addOrder(app, { table: 'nokitchen', items: [{ kds: 'none' }] });
+    await ready('stale', 2 * 3600 + 1);
+    await ready('void', 60, { status: 'cancelled' });
+    await ready('edge', 2 * 3600 - 1);
     expect(((await get('kds_recent', 'kitchen')).body.orders as { table_no: string }[]).map((o) => o.table_no)).toEqual(['edge']);
   });
 
   it('shows at most 30 orders', async () => {
-    for (let i = 0; i < 35; i++) ready(`t${i}`, 100 + i);
+    for (let i = 0; i < 35; i++) await ready(`t${i}`, 100 + i);
     const list = (await get('kds_recent', 'cashier')).body.orders as { table_no: string }[];
     expect(list).toHaveLength(30);
     expect(list[0]!.table_no).toBe('t0'); // the most recently ready first
   });
 
   it('ago_seconds grows with the server clock', async () => {
-    ready('x', 60);
+    await ready('x', 60);
     app.advance(40);
     expect(((await get('kds_recent', 'admin')).body.orders as { ago_seconds: number }[])[0]!.ago_seconds).toBe(100);
   });
@@ -394,9 +395,9 @@ describe('the JSON the legacy endpoints send', () => {
   const RECENT = ['id', 'table_no', 'waiter_name', 'ready_at', 'ago_seconds', 'can_undo', 'items'];
 
   it('has exactly those fields, with the types the pages expect', async () => {
-    addCategory(app, 'Chaofan', 0);
-    const m = addMenuItem(app, { name: 'Noodles', category: 'Chaofan', kdsEnabled: true });
-    const o = addOrder(app, {
+    await addCategory(app, 'Chaofan', 0);
+    const m = await addMenuItem(app, { name: 'Noodles', category: 'Chaofan', kdsEnabled: true });
+    const o = await addOrder(app, {
       waiterId: id.netsi,
       waiterName: 'netsi',
       createdAt: iso(50),
@@ -405,10 +406,10 @@ describe('the JSON the legacy endpoints send', () => {
         { name: 'Steak', kds: 'ready', readyAt: iso(5) },
       ],
     });
-    addReceipt(app, o, id.netsi!);
-    addOrder(app, { status: 'completed', completedAt: iso(5), waiterName: 'netsi' });
-    addOrder(app, { items: [{ kds: 'ready', readyAt: iso(5) }] });
-    addRequest(app, 'The Bill', '7');
+    await addReceipt(app, o, id.netsi!);
+    await addOrder(app, { status: 'completed', completedAt: iso(5), waiterName: 'netsi' });
+    await addOrder(app, { items: [{ kds: 'ready', readyAt: iso(5) }] });
+    await addRequest(app, 'The Bill', '7');
 
     const first = async (name: string, key = 'orders') => ((await get(name, 'admin')).body[key] as Record<string, unknown>[])[0]!;
     const utcIso = /^\d{4}-\d{2}-\d{2}T\d{2}:\d{2}:\d{2}(\.\d+)?Z$/;

@@ -8,6 +8,7 @@
  *   5. one line goes to `<storageDir>/backups/reset-log.jsonl`.
  * `kds_log` (kitchen timing history, no link to orders) and everything else (menu, settings, staff, login log) stay.
  */
+import { writeTransaction } from '../../db/client';
 import { appendFileSync, existsSync, mkdirSync, renameSync } from 'node:fs';
 import path from 'node:path';
 import { orderEvents, orderItems, orders, paymentReceipts, requests } from '../../db/schema';
@@ -19,6 +20,7 @@ import { backupError, backupsDir, createSnapshot, ensureBackupsDir, SAFE_BACKUP_
 import { DomainError } from './errors';
 import { receiptsDir } from './receipt-files';
 import { getSetting } from './settings';
+import { errorMessage } from '../errors';
 
 export const RESET_PIN_LOCKOUT_LIMIT = 5;
 export const RESET_LOG_FILE = 'reset-log.jsonl';
@@ -36,26 +38,29 @@ export async function masterReset(app: AppContext, actor: { id: number; name: st
   if (actor.role !== 'admin') throw new DomainError('not_allowed');
   const pin = input.pin.trim();
   if (!pin) throw new DomainError('admin_pin_required');
-  const hash = getSetting(app.db, 'master_reset_pin_hash')?.trim();
+  const hash = (await getSetting(app.db, 'master_reset_pin_hash'))?.trim();
   if (!hash) throw backupError('reset_not_configured');
 
-  const gate = beginAttempt(app.db, [{ key: `resetpin:${actor.id}`, limit: RESET_PIN_LOCKOUT_LIMIT }], app.now());
+  const gate = await beginAttempt(app.db, [{ key: `resetpin:${actor.id}`, limit: RESET_PIN_LOCKOUT_LIMIT }], app.now());
   if (gate.locked) throw new DomainError('too_many_attempts', { retry_after_seconds: gate.retryAfterSeconds });
   if (!(await verifyPin(pin, hash))) throw new DomainError('wrong_admin_pin');
-  clearAttempts(app.db, `resetpin:${actor.id}`); // the right PIN forgets the earlier wrong tries, as a login does
+  await clearAttempts(app.db, `resetpin:${actor.id}`); // the right PIN forgets the earlier wrong tries, as a login does
 
-  // Snapshot first. Any failure here ends the reset before a single row is touched.
-  const snapshot = createSnapshot(app, 'reset');
-
+  // Snapshot first, with other writes held off until the delete has committed: nothing can be added in between and
+  // be deleted without being in the snapshot. Any failure of the snapshot ends the reset before a row is touched.
   const photos: string[] = [];
-  const deleted = app.db.transaction((tx) => {
-    for (const r of tx.select({ p: paymentReceipts.imagePath }).from(paymentReceipts).all()) photos.push(r.p);
+  const { snapshot, deleted } = await writeTransaction(app.db, async (tx) => {
+    const taken = await createSnapshot(app, 'reset');
+    for (const r of await tx.select({ p: paymentReceipts.imagePath }).from(paymentReceipts)) photos.push(r.p);
     return {
-      order_events: tx.delete(orderEvents).run().changes,
-      order_items: tx.delete(orderItems).run().changes,
-      payment_receipts: tx.delete(paymentReceipts).run().changes,
-      requests: tx.delete(requests).run().changes,
-      orders: tx.delete(orders).run().changes,
+      snapshot: taken,
+      deleted: {
+        order_events: (await tx.delete(orderEvents)).count,
+        order_items: (await tx.delete(orderItems)).count,
+        payment_receipts: (await tx.delete(paymentReceipts)).count,
+        requests: (await tx.delete(requests)).count,
+        orders: (await tx.delete(orders)).count,
+      },
     };
   });
 
@@ -103,7 +108,7 @@ export async function masterReset(app: AppContext, actor: { id: number; name: st
     appendFileSync(path.join(backupsDir(app), RESET_LOG_FILE), `${line}\n`, { mode: 0o600, flag: 'a' });
   } catch (err) {
     // The data is already gone and the snapshot is recorded; do not report the reset as failed.
-    console.error('reset log failed:', err instanceof Error ? err.message : 'unknown error');
+    console.error('reset log failed:', errorMessage(err));
   }
   return result;
 }

@@ -8,7 +8,7 @@ const body = z.object({ pin: z.union([z.string(), z.number()]).nullish() });
 
 export const reset: LegacyEndpoint = {
   async POST(call) {
-    const auth = requireStaff(call, ['admin']);
+    const auth = await requireStaff(call, ['admin']);
     if (!auth.ok) return auth.response;
     const parsed = await parseJson(call, body);
     if (!parsed.ok) return parsed.response;

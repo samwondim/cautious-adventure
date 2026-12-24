@@ -30,7 +30,7 @@ async function asAdmin<T extends object>(run: (actor: SessionStaff) => T | Promi
 function manage(schema: z.ZodType<StaffAction>, input: unknown): Promise<ActionResult<{ id?: number }>> | ActionResult {
   const parsed = schema.safeParse(input);
   if (!parsed.success) return failure('invalid_request');
-  return asAdmin((actor) => manageStaff(getAppContext(), actor, parsed.data));
+  return asAdmin(async (actor) => manageStaff(await getAppContext(), actor, parsed.data));
 }
 
 export async function addStaff(input: { name: string; pin: string; role: string }): Promise<ActionResult<{ id?: number }>> {
@@ -61,12 +61,12 @@ export async function deleteStaff(input: { id: number }): Promise<ActionResult> 
 export async function deleteLoginRows(input: { ids: number[] }): Promise<ActionResult<{ deleted: number }>> {
   const parsed = z.object({ ids: z.array(id).min(1).max(5000) }).safeParse(input);
   if (!parsed.success) return failure('invalid_request');
-  return asAdmin(() => ({ deleted: deleteLoginLog(getAppContext(), { ids: parsed.data.ids }) }));
+  return asAdmin(async () => ({ deleted: await deleteLoginLog(await getAppContext(), { ids: parsed.data.ids }) }));
 }
 
 /** Delete every row of a login-monitor view ("Everything", "Logins & logouts" or "Failed attempts"). */
 export async function deleteLoginView(input: { view: 'all' | 'login' | 'failed' }): Promise<ActionResult<{ deleted: number }>> {
   const parsed = z.object({ view: z.enum(['all', 'login', 'failed']) }).safeParse(input);
   if (!parsed.success) return failure('invalid_request');
-  return asAdmin(() => ({ deleted: deleteLoginLog(getAppContext(), { all: true, view: parsed.data.view }) }));
+  return asAdmin(async () => ({ deleted: await deleteLoginLog(await getAppContext(), { all: true, view: parsed.data.view }) }));
 }

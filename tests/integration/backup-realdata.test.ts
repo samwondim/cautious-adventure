@@ -2,39 +2,37 @@
  * The round trip on the full legacy snapshot. The snapshot is a secret and is not in git, so this runs
  * only on a machine that has it (and a folder of its receipt photos); elsewhere it is skipped.
  */
-import { existsSync, mkdtempSync, readFileSync, rmSync } from 'node:fs';
+import { mkdtempSync, readFileSync, rmSync } from 'node:fs';
 import { tmpdir } from 'node:os';
 import path from 'node:path';
 import { describe, expect, it } from 'vitest';
-import { openDb } from '../../src/db/client';
 import { configFromEnv } from '../../src/server/context';
 import { createSnapshot } from '../../src/server/domain/backup';
 import { runImport } from '../../src/server/import/run-import';
 import { loadSnapshot } from '../../src/server/import/snapshot';
 import { dbDailyTotals, snapshotDailyTotals, verifyImport } from '../../src/server/import/verify';
+import { createTestSchema } from '../helpers/database';
+import { HAVE_SNAPSHOT, RECEIPTS, SNAPSHOT } from '../helpers/real-data';
 
-const SNAPSHOT = process.env.ORIGIN_SNAPSHOT ?? '/Users/prom2/Downloads/snapshot_manual_2026-12-18_110032.json';
-const RECEIPTS = process.env.ORIGIN_RECEIPTS ?? path.join(process.cwd(), 'data/dev/storage/receipts');
-
-describe.skipIf(!existsSync(SNAPSHOT) || !existsSync(RECEIPTS))('round trip on the full legacy snapshot', () => {
-  it('import, export, re-import, verify: every check passes, rows are identical, per-day totals match', { timeout: 120_000 }, () => {
+describe.skipIf(!HAVE_SNAPSHOT)('round trip on the full legacy snapshot', () => {
+  it('import, export, re-import, verify: every check passes, rows are identical, per-day totals match', { timeout: 120_000 }, async () => {
     const dir = mkdtempSync(path.join(tmpdir(), 'origin-roundtrip-'));
+    const first = await createTestSchema({ migrate: false });
+    const second = await createTestSchema({ migrate: false });
     try {
       const original = loadSnapshot(SNAPSHOT);
-      const a = { outFile: path.join(dir, 'a.db'), storageDir: path.join(dir, 'storage-a') };
-      runImport({ snapshot: original, receiptsDir: RECEIPTS, ...a });
-      const db = openDb(a.outFile);
-      const snap = createSnapshot({ db, now: () => new Date('2026-12-21T08:00:00.000Z'), config: { ...configFromEnv({}), storageDir: a.storageDir } }, 'manual');
-      db.$client.close();
+      const storageA = path.join(dir, 'storage-a');
+      await runImport({ snapshot: original, receiptsDir: RECEIPTS, db: first.db, storageDir: storageA });
+      const snap = await createSnapshot({ db: first.db, now: () => new Date('2026-12-21T08:00:00.000Z'), config: { ...configFromEnv({}), storageDir: storageA } }, 'manual');
 
       const exported = loadSnapshot(snap.jsonPath);
-      const b = { outFile: path.join(dir, 'b.db'), storageDir: path.join(dir, 'storage-b') };
-      runImport({ snapshot: exported, receiptsDir: path.join(a.storageDir, 'receipts'), ...b });
-      const restored = openDb(b.outFile);
-      const result = verifyImport(exported, restored, path.join(b.storageDir, 'receipts'));
+      const storageB = path.join(dir, 'storage-b');
+      await runImport({ snapshot: exported, receiptsDir: path.join(storageA, 'receipts'), db: second.db, storageDir: storageB });
+      const result = await verifyImport(exported, second.db, path.join(storageB, 'receipts'));
+      expect(result.checks).toHaveLength(15);
       expect(result.checks.filter((c) => !c.ok)).toEqual([]);
-      expect(dbDailyTotals(restored)).toEqual(snapshotDailyTotals(original));
-      restored.$client.close();
+      expect(await dbDailyTotals(second.db)).toEqual(snapshotDailyTotals(original));
+      expect(Object.keys(await dbDailyTotals(second.db))).toHaveLength(87);
 
       // Row for row the same as the legacy file, except what the importer itself changes: menu photos
       // (lost in the export) and the settings (two secrets left out, four new defaults added).
@@ -50,6 +48,8 @@ describe.skipIf(!existsSync(SNAPSHOT) || !existsSync(RECEIPTS))('round trip on t
         expect(out.settings).toContainEqual(row);
       }
     } finally {
+      await first.drop();
+      await second.drop();
       rmSync(dir, { recursive: true, force: true });
     }
   });

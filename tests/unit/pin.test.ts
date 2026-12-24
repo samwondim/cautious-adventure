@@ -42,8 +42,8 @@ describe('PIN format', () => {
 
 describe('PIN uniqueness across active staff', () => {
   let app: TestApp;
-  beforeEach(() => {
-    app = createTestApp();
+  beforeEach(async () => {
+    app = await createTestApp();
   });
   afterEach(() => app.cleanup());
 
@@ -52,27 +52,27 @@ describe('PIN uniqueness across active staff', () => {
   });
 
   it('reports pin_in_use for an active account with that PIN', async () => {
-    const id = app.addStaff({ name: 'Abel', pin: '1111' });
+    const id = await app.addStaff({ name: 'Abel', pin: '1111' });
     expect(await checkNewPin(app.db, '1111')).toBe('pin_in_use');
     expect(await findPinOwner(app.db, '1111')).toBe(id);
     expect(await checkNewPin(app.db, '2222')).toBeNull();
   });
 
   it('lets an account keep its own PIN (excludeStaffId)', async () => {
-    const id = app.addStaff({ name: 'Abel', pin: '1111' });
+    const id = await app.addStaff({ name: 'Abel', pin: '1111' });
     expect(await checkNewPin(app.db, '1111', id)).toBeNull();
   });
 
   it('ignores inactive, deleted and PIN-less accounts', async () => {
-    app.addStaff({ name: 'Off', pin: '1111', active: false });
-    app.addStaff({ name: 'Gone', pin: '1111', deleted: true });
-    app.addStaff({ name: 'None', pin: null });
+    await app.addStaff({ name: 'Off', pin: '1111', active: false });
+    await app.addStaff({ name: 'Gone', pin: '1111', deleted: true });
+    await app.addStaff({ name: 'None', pin: null });
     expect(await checkNewPin(app.db, '1111')).toBeNull();
   });
 
   it('matches PINs stored as legacy $2y$ hashes', async () => {
     const b = bcrypt.hashSync('9999', 4);
-    app.addStaff({ name: 'Legacy', hash: `$2y$${b.slice(4)}` });
+    await app.addStaff({ name: 'Legacy', hash: `$2y$${b.slice(4)}` });
     expect(await checkNewPin(app.db, '9999')).toBe('pin_in_use');
   });
 });

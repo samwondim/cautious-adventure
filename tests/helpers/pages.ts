@@ -12,7 +12,7 @@ export async function html(page: ReactElement | Promise<ReactElement>): Promise<
 
 /** Log in through the legacy endpoint (so the session is a real one) and put its cookie on the mocked request. */
 export async function signInAs(app: TestApp, name: string, role: StaffRole, pin = '1234'): Promise<{ id: number; cookie: string }> {
-  const id = app.addStaff({ name, pin, role });
+  const id = await app.addStaff({ name, pin, role });
   const cookie = cookieFrom((await loginCall(name, pin)).setCookie);
   request.cookies.set(SESSION_COOKIE, cookie.slice(cookie.indexOf('=') + 1));
   return { id, cookie };

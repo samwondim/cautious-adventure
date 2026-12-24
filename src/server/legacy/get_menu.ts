@@ -4,9 +4,9 @@ import { listMenu } from '../domain/menu';
 import type { LegacyEndpoint } from './types';
 
 export const get_menu: LegacyEndpoint = {
-  GET(call) {
-    const auth = requireStaff(call, ['admin', 'cashier', 'waitress']);
+  async GET(call) {
+    const auth = await requireStaff(call, ['admin', 'cashier', 'waitress']);
     if (!auth.ok) return auth.response;
-    return json({ ok: true, items: listMenu(call.app.db) });
+    return json({ ok: true, items: await listMenu(call.app.db) });
   },
 };

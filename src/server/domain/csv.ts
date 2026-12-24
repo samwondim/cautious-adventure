@@ -1,8 +1,10 @@
 /** CSV export of completed orders for a range of Addis days (`export_csv`). */
+import { readTransaction } from '../../db/client';
 import { asc, inArray } from 'drizzle-orm';
 import { orderItems } from '../../db/schema';
 import type { AppContext } from '../context';
-import { completedOrdersInRange, MAX_RANGE_DAYS, parseDayRange } from './reports/range';
+import type { Executor } from './tx';
+import { completedOrdersInRange, MAX_RANGE_DAYS, parseDayRange, type DayRange } from './reports/range';
 import { addisDateTime } from './time';
 
 export const MAX_EXPORT_DAYS = MAX_RANGE_DAYS;
@@ -29,14 +31,18 @@ export interface CsvExport {
 }
 
 /** Completed orders whose completion falls on the Addis days `start` to `end` (both included), oldest first. */
-export function exportOrdersCsv(app: AppContext, start: string, end: string): CsvExport {
+export async function exportOrdersCsv(app: AppContext, start: string, end: string): Promise<CsvExport> {
   const range = parseDayRange(start, end);
-  const rows = completedOrdersInRange(app.db, range);
+  return readTransaction(app.db, (db) => buildCsv(db, range, start, end));
+}
+
+async function buildCsv(db: Executor, range: DayRange, start: string, end: string): Promise<CsvExport> {
+  const rows = await completedOrdersInRange(db, range);
 
   const itemsByOrder = new Map<number, string[]>();
   for (let i = 0; i < rows.length; i += 500) {
     const chunk = rows.slice(i, i + 500).map((o) => o.id);
-    const items = app.db.select().from(orderItems).where(inArray(orderItems.orderId, chunk)).orderBy(asc(orderItems.id)).all();
+    const items = await db.select().from(orderItems).where(inArray(orderItems.orderId, chunk)).orderBy(asc(orderItems.id));
     for (const it of items) {
       const list = itemsByOrder.get(it.orderId) ?? [];
       list.push(`${it.quantity}x ${it.itemName}`);

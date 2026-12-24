@@ -4,10 +4,10 @@ import { beginAttempt, clearAttempts, ipAttemptKey, releaseAttempts, userAttempt
 import { createTestApp, loginCall, type TestApp } from '../helpers/app';
 
 let app: TestApp;
-beforeEach(() => {
-  app = createTestApp();
-  app.addStaff({ name: 'Abel', pin: '1111' });
-  app.addStaff({ name: 'Leul', pin: '2222' });
+beforeEach(async () => {
+  app = await createTestApp();
+  await app.addStaff({ name: 'Abel', pin: '1111' });
+  await app.addStaff({ name: 'Leul', pin: '2222' });
 });
 afterEach(() => app.cleanup());
 
@@ -75,7 +75,7 @@ describe('lockout by username', () => {
 
   it('logs locked attempts as failed', async () => {
     for (let i = 0; i < 6; i++) await loginCall('Abel', '0000');
-    const notes = app.db.select().from(loginLog).all().map((l) => l.note);
+    const notes = (await app.db.select().from(loginLog).orderBy(loginLog.id)).map((l) => l.note);
     expect(notes.filter((n) => n === 'locked')).toHaveLength(1);
   });
 });
@@ -114,21 +114,21 @@ describe('lockout by IP', () => {
 });
 
 describe('reusable helper (admin PIN checks in phase 4)', () => {
-  it('beginAttempt / releaseAttempts / clearAttempts work on any key', () => {
+  it('beginAttempt / releaseAttempts / clearAttempts work on any key', async () => {
     const key = { key: 'adminpin:7', limit: 3 };
     const now = app.now();
     for (let i = 0; i < 3; i++) {
-      const gate = beginAttempt(app.db, [key], now);
+      const gate = await beginAttempt(app.db, [key], now);
       expect(gate.locked).toBe(false);
     }
-    expect(beginAttempt(app.db, [key], now)).toMatchObject({ locked: true, retryAfterSeconds: 900 });
+    expect(await beginAttempt(app.db, [key], now)).toMatchObject({ locked: true, retryAfterSeconds: 900 });
 
-    clearAttempts(app.db, key.key);
-    const gate = beginAttempt(app.db, [key], now);
+    await clearAttempts(app.db, key.key);
+    const gate = await beginAttempt(app.db, [key], now);
     expect(gate.locked).toBe(false);
     if (!gate.locked) {
-      releaseAttempts(app.db, gate.attemptIds);
-      expect(app.db.select().from(loginAttempts).all()).toHaveLength(0);
+      await releaseAttempts(app.db, gate.attemptIds);
+      expect(await app.db.select().from(loginAttempts).orderBy(loginAttempts.id)).toHaveLength(0);
     }
   });
 

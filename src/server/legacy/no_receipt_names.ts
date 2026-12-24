@@ -8,16 +8,16 @@ import type { LegacyEndpoint } from './types';
 const body = z.object({ names: z.string() });
 
 export const no_receipt_names: LegacyEndpoint = {
-  GET(call) {
-    const auth = requireStaff(call, ['admin', 'cashier', 'waitress']);
+  async GET(call) {
+    const auth = await requireStaff(call, ['admin', 'cashier', 'waitress']);
     if (!auth.ok) return auth.response;
-    return json({ ok: true, names: readNoReceiptNames(call.app.db) });
+    return json({ ok: true, names: await readNoReceiptNames(call.app.db) });
   },
   async POST(call) {
-    const auth = requireStaff(call, ['admin', 'cashier']);
+    const auth = await requireStaff(call, ['admin', 'cashier']);
     if (!auth.ok) return auth.response;
     const parsed = await parseJson(call, body);
     if (!parsed.ok) return parsed.response;
-    return respond(() => ({ names: saveNoReceiptNames(call.app.db, parsed.data.names) }));
+    return respond(async () => ({ names: await saveNoReceiptNames(call.app.db, parsed.data.names) }));
   },
 };

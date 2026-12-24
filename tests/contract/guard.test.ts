@@ -7,10 +7,10 @@ let app: TestApp;
 let cookies: Record<string, string>;
 
 beforeEach(async () => {
-  app = createTestApp();
+  app = await createTestApp();
   cookies = {};
   for (const role of STAFF_ROLES) {
-    app.addStaff({ name: role, pin: '1234', role });
+    await app.addStaff({ name: role, pin: '1234', role });
     cookies[role] = cookieFrom((await loginCall(role, '1234')).setCookie);
   }
 });
@@ -19,7 +19,7 @@ afterEach(() => app.cleanup());
 const callFor = (endpoint: string, cookie: string | null): Call => ({ app, endpoint, req: legacyRequest(endpoint, { method: 'GET', cookie }) });
 
 async function outcome(endpoint: string, role: string | null, roles?: Parameters<typeof requireStaff>[1]) {
-  const res = requireStaff(callFor(endpoint, role ? cookies[role]! : null), roles);
+  const res = await requireStaff(callFor(endpoint, role ? cookies[role]! : null), roles);
   if (res.ok) return { ok: true as const, staff: res.staff };
   return { ok: false as const, status: res.response.status, body: await res.response.json() };
 }

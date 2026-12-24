@@ -17,6 +17,6 @@ export default async function ReceiptsReportPage({ searchParams }: { searchParam
 
   const app = await pageAppContext();
   const { range, error } = resolveRange({ start: param(query.start), end: param(query.end) }, app.now());
-  const report = receiptsReport(app, access.staff, range, { bank: param(query.bank), q: param(query.q), page: Number(param(query.page)) || 1 });
+  const report = await receiptsReport(app, access.staff, range, { bank: param(query.bank), q: param(query.q), page: Number(param(query.page)) || 1 });
   return <ReceiptsReportView report={report} error={error} />;
 }

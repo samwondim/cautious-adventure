@@ -1,5 +1,5 @@
 /** The tables that get a QR code (PORT_PLAN.md 18.2: the printable sheet on `/admin/qr`). */
-import type { Db } from '../../db/client';
+import type { Executor } from './tx';
 import { cleanTableLabel } from './table-session';
 import { getSetting, setSetting } from './settings';
 
@@ -27,8 +27,8 @@ export function parseTableList(text: string): { ok: true; labels: string[] } | {
   return { ok: true, labels };
 }
 
-export function qrTables(db: Db): string[] {
-  const stored = getSetting(db, QR_TABLES_SETTING);
+export async function qrTables(db: Executor): Promise<string[]> {
+  const stored = await getSetting(db, QR_TABLES_SETTING);
   if (stored) {
     try {
       const list: unknown = JSON.parse(stored);
@@ -43,8 +43,8 @@ export function qrTables(db: Db): string[] {
   return [...DEFAULT_QR_TABLES];
 }
 
-export function saveQrTables(db: Db, labels: string[]): void {
-  setSetting(db, QR_TABLES_SETTING, JSON.stringify(labels));
+export async function saveQrTables(db: Executor, labels: string[]): Promise<void> {
+  await setSetting(db, QR_TABLES_SETTING, JSON.stringify(labels));
 }
 
 /** The link a table's QR code holds. */

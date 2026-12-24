@@ -4,6 +4,7 @@ import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
 import { sessions } from '../../src/db/schema';
 import { getHub, MAX_STREAMS_PER_SESSION } from '../../src/server/live/hub';
 import { createTestApp, type TestApp } from '../helpers/app';
+import { passTime, useFakeIntervals } from '../helpers/live';
 import { addAndLogin, post as legacyPost, type Person } from '../helpers/people';
 import { addCategory, addMenuItem, addRequest, setSetting } from '../helpers/seed';
 import { readSse, type SseReader } from '../helpers/sse';
@@ -14,28 +15,28 @@ let admin: Person, cashier: Person, netsi: Person, kitchen: Person;
 let open: SseReader[];
 
 beforeEach(async () => {
-  app = createTestApp();
+  app = await createTestApp();
   admin = await addAndLogin(app, 'Boss', 'admin', '9999');
   cashier = await addAndLogin(app, 'Elias', 'cashier', '1111');
   netsi = await addAndLogin(app, 'Netsi', 'waitress', '2222');
   kitchen = await addAndLogin(app, 'Kitchen', 'kitchen', '3333');
   open = [];
-  vi.useFakeTimers();
+  useFakeIntervals();
 });
 afterEach(async () => {
   for (const r of open) await r.cancel();
   vi.useRealTimers();
-  app.cleanup();
+  await app.cleanup();
 });
 
-const tick = () => vi.advanceTimersByTimeAsync(250);
+const tick = () => passTime(app, 250);
 
 async function connect(who: Person, query?: string, signal?: AbortSignal) {
   const res = await v1Raw('GET', 'live', who, { query, signal });
   expect(res.status).toBe(200);
   const reader = readSse(res.body!);
   open.push(reader);
-  await vi.advanceTimersByTimeAsync(0);
+  await passTime(app, 0);
   return { res, reader };
 }
 
@@ -62,8 +63,8 @@ describe('GET /api/v1/live', () => {
   });
 
   it('sends an event to every screen after a write through the API', async () => {
-    addCategory(app, 'Chaofan', 0, true);
-    const rice = addMenuItem(app, { name: 'Fried Rice', category: 'Chaofan', kdsEnabled: true });
+    await addCategory(app, 'Chaofan', 0, true);
+    const rice = await addMenuItem(app, { name: 'Fried Rice', category: 'Chaofan', kdsEnabled: true });
     const screens = [await connect(cashier), await connect(admin), await connect(kitchen, 'topics=orders,menu,staff')];
     const before = screens.map((s) => versionsOf(s.reader)[0]!.orders!);
     const made = await post('orders', cashier, { table_no: '4', items: [{ menu_item_id: rice, quantity: 1 }], waiter_id: netsi.id });
@@ -75,7 +76,7 @@ describe('GET /api/v1/live', () => {
   it('hears a write made by the legacy endpoints and one made straight in the database', async () => {
     const { reader } = await connect(cashier, 'topics=requests');
     reader.take();
-    const id = addRequest(app, 'bill', '7');
+    const id = await addRequest(app, 'bill', '7');
     await tick();
     expect(versionsOf(reader)).toEqual([{ requests: 1 }]);
     expect((await legacyPost('clear_request', cashier, { id })).body.ok).toBe(true);
@@ -86,7 +87,7 @@ describe('GET /api/v1/live', () => {
   it('never gives the kitchen account requests or settings', async () => {
     const { reader } = await connect(kitchen, 'topics=orders,requests,settings');
     expect(versionsOf(reader)).toEqual([{ orders: 0 }]);
-    addRequest(app, 'bill', '7');
+    await addRequest(app, 'bill', '7');
     await tick();
     expect(reader.take()).toEqual([]);
     const all = await connect(kitchen);
@@ -108,9 +109,9 @@ describe('GET /api/v1/live', () => {
     const { reader } = await connect(cashier);
     reader.take();
     expect((await legacyPost('logout', cashier, {})).body.ok).toBe(true);
-    await vi.advanceTimersByTimeAsync(15_000);
+    await passTime(app, 15_000);
     expect(reader.take()).toEqual([{ event: 'signed_out', data: {} }]);
-    expect(app.db.select().from(sessions).where(eq(sessions.staffId, cashier.id)).all()).toEqual([]);
+    expect(await app.db.select().from(sessions).where(eq(sessions.staffId, cashier.id)).orderBy(sessions.id)).toEqual([]);
   });
 
   it(`answers 429 past ${MAX_STREAMS_PER_SESSION} streams of one session, and serves again once one is gone`, async () => {
@@ -139,13 +140,13 @@ describe('GET /api/v1/live', () => {
 });
 
 describe('POST /api/v1/live/ping', () => {
-  const lastSeen = (who: Person) => app.db.select().from(sessions).where(eq(sessions.staffId, who.id)).get()?.lastSeenAt;
+  const lastSeen = async (who: Person) => (await app.db.select().from(sessions).where(eq(sessions.staffId, who.id)).orderBy(sessions.id))[0]?.lastSeenAt;
 
   it('answers the idle limit of the role, the kitchen included', async () => {
     expect((await post('live/ping', cashier)).body).toEqual({ ok: true, idle_seconds: 300 });
     expect((await post('live/ping', netsi)).body).toEqual({ ok: true, idle_seconds: 300 });
     expect((await post('live/ping', kitchen)).body).toEqual({ ok: true, idle_seconds: 12 * 60 * 60 });
-    setSetting(app, 'session_limit_seconds', '120');
+    await setSetting(app, 'session_limit_seconds', '120');
     expect((await post('live/ping', cashier)).body.idle_seconds).toBe(120);
   });
 
@@ -154,7 +155,7 @@ describe('POST /api/v1/live/ping', () => {
       app.advance(60);
       expect((await post('live/ping', cashier)).body.ok).toBe(true);
     }
-    expect(Date.parse(lastSeen(cashier)!)).toBe(app.now().getTime());
+    expect(Date.parse((await lastSeen(cashier))!)).toBe(app.now().getTime());
   });
 
   it('answers 401 once the session is gone, and without one', async () => {
@@ -176,7 +177,7 @@ describe('the versions of the followed reads (23.8)', () => {
     expect(Object.keys(orders).sort()).toEqual(['orders', 'settings']);
     const before = (await v1('GET', 'requests', cashier)).body.versions;
     expect(before).toEqual({ requests: expect.any(Number) });
-    addRequest(app, 'waiter', '12');
+    await addRequest(app, 'waiter', '12');
     const after = (await v1('GET', 'requests', cashier)).body;
     expect(after.requests).toHaveLength(1);
     expect(after.versions.requests).toBeGreaterThan(before.requests);

@@ -9,11 +9,11 @@ import { getAppContext } from '../context';
 
 /** End the session, log it, and go to the login page. Safe with no session or an expired one. */
 export async function logoutAction(): Promise<void> {
-  const app = getAppContext();
+  const app = await getAppContext();
   const jar = await cookies();
   const head = await headers();
   const token = jar.get(SESSION_COOKIE)?.value;
-  if (isSessionToken(token)) logoutSession(app, hashToken(token), { ip: clientIpFromHeaders(app, head), userAgent: userAgentFromHeaders(head) });
+  if (isSessionToken(token)) await logoutSession(app, hashToken(token), { ip: clientIpFromHeaders(app, head), userAgent: userAgentFromHeaders(head) });
   // Same attributes the legacy logout clears, so the browser drops the cookie.
   jar.set(SESSION_COOKIE, '', { httpOnly: true, sameSite: 'strict', secure: app.config.secureCookies, path: '/', maxAge: 0 });
   redirect('/login');

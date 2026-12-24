@@ -4,7 +4,7 @@
  * `[00:00 - 3h, +24h)` and every query compares UTC ISO strings against it.
  */
 import { and, eq, gte, lt } from 'drizzle-orm';
-import type { Db } from '../../../db/client';
+import type { Executor } from '../tx';
 import { orders } from '../../../db/schema';
 import { DomainError } from '../errors';
 import { ADDIS_OFFSET_MS, addisDayStart, DAY_LENGTH_MS } from '../time';
@@ -69,11 +69,10 @@ export function previousRange(range: DayRange): DayRange {
 }
 
 /** Completed orders whose completion falls in the range, oldest first. The one query the CSV export and the daily report share. */
-export function completedOrdersInRange(db: Db, range: DayRange) {
-  return db
+export async function completedOrdersInRange(db: Executor, range: DayRange) {
+  return await db
     .select()
     .from(orders)
     .where(and(eq(orders.status, 'completed'), gte(orders.completedAt, range.from), lt(orders.completedAt, range.until)))
-    .orderBy(orders.completedAt, orders.id)
-    .all();
+    .orderBy(orders.completedAt, orders.id);
 }

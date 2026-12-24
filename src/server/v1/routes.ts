@@ -37,18 +37,18 @@ export const v1Routes: readonly V1Route[] = [
   route({ method: 'GET', path: 'live', endpoint: 'live', roles: ALL_ROLES, run: ({ app, call, staff, query }) => liveResponse(app, call.req, staff, query.get('topics')) }),
   // The screen's "still here", about once a minute: the guard above it is what refreshes the session, because the
   // stream's heartbeat does not (22.6). It answers the idle limit so the screen pings often enough when it is short.
-  route({ method: 'POST', path: 'live/ping', endpoint: 'live', roles: ALL_ROLES, run: ({ app, staff }) => ({ idle_seconds: idleTimeoutSeconds(app.db, staff.role) }) }),
+  route({ method: 'POST', path: 'live/ping', endpoint: 'live', roles: ALL_ROLES, run: async ({ app, staff }) => ({ idle_seconds: await idleTimeoutSeconds(app.db, staff.role) }) }),
 
   // ---- reads polled by the screens ----
   route({ method: 'GET', path: 'config', endpoint: 'get_menu', roles: ALL_SCREEN, run: ({ app }) => configV1(app) }),
   route({ method: 'GET', path: 'orders', endpoint: 'get_orders', roles: ALL_SCREEN, topics: ['orders', 'settings'], run: ({ app, staff }) => ordersV1(app, staff) }),
-  route({ method: 'GET', path: 'completed', endpoint: 'get_completed', roles: ALL_SCREEN, topics: ['orders'], run: ({ app, staff }) => ({ orders: listCompletedToday(app, staff) }) }),
+  route({ method: 'GET', path: 'completed', endpoint: 'get_completed', roles: ALL_SCREEN, topics: ['orders'], run: async ({ app, staff }) => ({ orders: await listCompletedToday(app, staff) }) }),
   route({ method: 'GET', path: 'menu', endpoint: 'get_menu', roles: ALL_SCREEN, topics: ['menu'], run: ({ app }) => menuV1(app) }),
-  route({ method: 'GET', path: 'requests', endpoint: 'get_requests', roles: ALL_SCREEN, topics: ['requests'], run: ({ app }) => ({ requests: listOpenRequests(app) }) }),
-  route({ method: 'GET', path: 'waiters', endpoint: 'get_waiters', roles: STAFF_DESK, topics: ['staff'], run: ({ app }) => ({ waiters: listWaiters(app) }) }),
-  route({ method: 'GET', path: 'kds/orders', endpoint: 'kds_orders', roles: KITCHEN_SCREEN, topics: ['orders', 'menu'], run: ({ app }) => ({ orders: listKitchenOrders(app) }) }),
-  route({ method: 'GET', path: 'kds/recent', endpoint: 'kds_recent', roles: KITCHEN_SCREEN, topics: ['orders'], run: ({ app }) => ({ orders: listRecentlyReady(app) }) }),
-  route({ method: 'GET', path: 'settings/no-receipt-names', endpoint: 'no_receipt_names', roles: ALL_SCREEN, run: ({ app }) => ({ names: readNoReceiptNames(app.db) }) }),
+  route({ method: 'GET', path: 'requests', endpoint: 'get_requests', roles: ALL_SCREEN, topics: ['requests'], run: async ({ app }) => ({ requests: await listOpenRequests(app) }) }),
+  route({ method: 'GET', path: 'waiters', endpoint: 'get_waiters', roles: STAFF_DESK, topics: ['staff'], run: async ({ app }) => ({ waiters: await listWaiters(app) }) }),
+  route({ method: 'GET', path: 'kds/orders', endpoint: 'kds_orders', roles: KITCHEN_SCREEN, topics: ['orders', 'menu'], run: async ({ app }) => ({ orders: await listKitchenOrders(app) }) }),
+  route({ method: 'GET', path: 'kds/recent', endpoint: 'kds_recent', roles: KITCHEN_SCREEN, topics: ['orders'], run: async ({ app }) => ({ orders: await listRecentlyReady(app) }) }),
+  route({ method: 'GET', path: 'settings/no-receipt-names', endpoint: 'no_receipt_names', roles: ALL_SCREEN, run: async ({ app }) => ({ names: await readNoReceiptNames(app.db) }) }),
 
   // ---- orders ----
   route({
@@ -181,8 +181,8 @@ export const v1Routes: readonly V1Route[] = [
     endpoint: 'waitress_manual_toggle',
     roles: STAFF_DESK,
     body: z.object({ enabled: z.boolean() }),
-    run: ({ app, body }) => {
-      setWaitressManualOrder(app.db, body.enabled);
+    run: async ({ app, body }) => {
+      await setWaitressManualOrder(app.db, body.enabled);
       return { enabled: body.enabled };
     },
   }),
@@ -192,7 +192,7 @@ export const v1Routes: readonly V1Route[] = [
     endpoint: 'no_receipt_names',
     roles: STAFF_DESK,
     body: z.object({ names: z.string().max(2000) }),
-    run: ({ app, body }) => ({ names: saveNoReceiptNames(app.db, body.names) }),
+    run: async ({ app, body }) => ({ names: await saveNoReceiptNames(app.db, body.names) }),
   }),
 
   // ---- kitchen ----
@@ -218,11 +218,11 @@ export const v1Routes: readonly V1Route[] = [
     path: 'export/orders.csv',
     endpoint: 'export_csv',
     roles: STAFF_DESK,
-    run({ app, query }) {
+    async run({ app, query }) {
       const start = query.get('start');
       const end = query.get('end');
       if (!start || !end) return jsonError('bad_dates');
-      const file = exportOrdersCsv(app, start, end);
+      const file = await exportOrdersCsv(app, start, end);
       return new Response(file.body, {
         headers: {
           'Content-Type': 'text/csv; charset=utf-8',

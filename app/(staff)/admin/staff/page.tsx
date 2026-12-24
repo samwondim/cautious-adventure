@@ -21,9 +21,9 @@ export default async function StaffAccessPage({ searchParams }: { searchParams: 
   return (
     <StaffAccessView
       currentId={access.staff.id}
-      cards={staffCards(app, access.staff)}
-      staff={listStaff(app, access.staff)}
-      log={listLoginLog(app, access.staff, view)}
+      cards={await staffCards(app, access.staff)}
+      staff={await listStaff(app, access.staff)}
+      log={await listLoginLog(app, access.staff, view)}
       limit={LOGIN_LOG_LIMIT}
       palette={STAFF_PALETTE}
     />

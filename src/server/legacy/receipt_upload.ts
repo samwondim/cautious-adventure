@@ -11,7 +11,7 @@ const FORM_OVERHEAD_BYTES = 64 * 1024;
 
 export const receipt_upload: LegacyEndpoint = {
   async POST(call) {
-    const auth = requireStaff(call, ['admin', 'cashier', 'waitress']);
+    const auth = await requireStaff(call, ['admin', 'cashier', 'waitress']);
     if (!auth.ok) return auth.response;
     const form = await parseForm(call, MAX_IMAGE_BYTES + FORM_OVERHEAD_BYTES);
     if (!form.ok) return form.response;

@@ -1,4 +1,5 @@
 /** Menu management: stock and public flags, kitchen settings, create, edit and soft-delete. */
+import { writeTransaction } from '../../db/client';
 import { createReadStream } from 'node:fs';
 import { stat } from 'node:fs/promises';
 import path from 'node:path';
@@ -25,37 +26,37 @@ export const menuImageUrl = (id: number, file: string | null): string | null =>
 
 const HEX_COLOR = /^#[0-9a-fA-F]{6}$/;
 
-function liveItem(app: AppContext, id: number) {
-  const item = app.db.select().from(menuItems).where(and(eq(menuItems.id, id), isNull(menuItems.deletedAt))).get();
+async function liveItem(app: AppContext, id: number) {
+  const item = (await app.db.select().from(menuItems).where(and(eq(menuItems.id, id), isNull(menuItems.deletedAt))))[0];
   if (!item) throw new DomainError('not_found');
   return item;
 }
 
-export function toggleStock(app: AppContext, id: number): { in_stock: 0 | 1 } {
-  return app.db.transaction((tx) => {
-    const item = tx.select().from(menuItems).where(and(eq(menuItems.id, id), isNull(menuItems.deletedAt))).get();
+export async function toggleStock(app: AppContext, id: number): Promise<{ in_stock: 0 | 1 }> {
+  return await writeTransaction(app.db, async (tx) => {
+    const item = (await tx.select().from(menuItems).where(and(eq(menuItems.id, id), isNull(menuItems.deletedAt))))[0];
     if (!item) throw new DomainError('not_found');
-    tx.update(menuItems).set({ inStock: !item.inStock }).where(eq(menuItems.id, id)).run();
+    await tx.update(menuItems).set({ inStock: !item.inStock }).where(eq(menuItems.id, id));
     return { in_stock: item.inStock ? 0 : 1 };
   });
 }
 
-export function togglePublic(app: AppContext, id: number): { show_public: 0 | 1 } {
-  return app.db.transaction((tx) => {
-    const item = tx.select().from(menuItems).where(and(eq(menuItems.id, id), isNull(menuItems.deletedAt))).get();
+export async function togglePublic(app: AppContext, id: number): Promise<{ show_public: 0 | 1 }> {
+  return await writeTransaction(app.db, async (tx) => {
+    const item = (await tx.select().from(menuItems).where(and(eq(menuItems.id, id), isNull(menuItems.deletedAt))))[0];
     if (!item) throw new DomainError('not_found');
-    tx.update(menuItems).set({ showPublic: !item.showPublic }).where(eq(menuItems.id, id)).run();
+    await tx.update(menuItems).set({ showPublic: !item.showPublic }).where(eq(menuItems.id, id));
     return { show_public: item.showPublic ? 0 : 1 };
   });
 }
 
-export function setKdsSettings(app: AppContext, id: number, change: { color?: string; enabled?: boolean }): void {
+export async function setKdsSettings(app: AppContext, id: number, change: { color?: string; enabled?: boolean }): Promise<void> {
   if (change.color !== undefined && !HEX_COLOR.test(change.color)) throw new DomainError('bad_color');
-  liveItem(app, id);
+  await liveItem(app, id);
   const set: Partial<typeof menuItems.$inferInsert> = {};
   if (change.color !== undefined) set.kdsColor = change.color.toLowerCase();
   if (change.enabled !== undefined) set.kdsEnabled = change.enabled;
-  app.db.update(menuItems).set(set).where(eq(menuItems.id, id)).run();
+  await app.db.update(menuItems).set(set).where(eq(menuItems.id, id));
 }
 
 export interface SaveMenuItemInput {
@@ -77,7 +78,7 @@ export async function saveMenuItem(app: AppContext, input: SaveMenuItemInput): P
   if (name.length > NAME_MAX || category.length > CATEGORY_MAX || description.length > DESCRIPTION_MAX || priceCents > PRICE_MAX_CENTS) {
     throw new DomainError('invalid_request');
   }
-  if (input.id !== null) liveItem(app, input.id);
+  if (input.id !== null) await liveItem(app, input.id);
 
   const upload = await readImageUpload(input.image, MENU_IMAGE_TYPES);
   let newFile: string | null = null;
@@ -89,26 +90,25 @@ export async function saveMenuItem(app: AppContext, input: SaveMenuItemInput): P
 
   let oldFile: string | null = null;
   try {
-    const result = app.db.transaction((tx) => {
+    const result = await writeTransaction(app.db, async (tx) => {
       // An existing category is matched ignoring case. A new one is created, and sends to the kitchen unless it looks like a drink.
-      let cat = tx.select().from(menuCategories).where(sql`lower(${menuCategories.name}) = ${category.toLowerCase()}`).get();
+      let cat = (await tx.select().from(menuCategories).where(sql`lower(${menuCategories.name}) = ${category.toLowerCase()}`).orderBy(menuCategories.id))[0];
       if (!cat) {
-        const next = (tx.select({ m: sql<number>`coalesce(max(${menuCategories.sortOrder}), -1)` }).from(menuCategories).get()?.m ?? -1) + 1;
-        cat = tx.insert(menuCategories).values({ name: category, sortOrder: next, sendsToKitchen: !isDrinkCategory(category) }).returning().get();
+        const next = ((await tx.select({ m: sql<number>`coalesce(max(${menuCategories.sortOrder}), -1)` }).from(menuCategories))[0]?.m ?? -1) + 1;
+        cat = (await tx.insert(menuCategories).values({ name: category, sortOrder: next, sendsToKitchen: !isDrinkCategory(category) }).returning())[0]!;
       }
 
       if (input.id !== null) {
-        const current = tx.select().from(menuItems).where(and(eq(menuItems.id, input.id), isNull(menuItems.deletedAt))).get();
+        const current = (await tx.select().from(menuItems).where(and(eq(menuItems.id, input.id), isNull(menuItems.deletedAt))))[0];
         if (!current) throw new DomainError('not_found');
         oldFile = newFile ? current.image : null;
-        tx.update(menuItems)
+        await tx.update(menuItems)
           .set({ name, priceCents, category: cat.name, description, showPublic: input.showPublic, ...(newFile ? { image: newFile } : {}) })
-          .where(eq(menuItems.id, input.id))
-          .run();
+          .where(eq(menuItems.id, input.id));
         return { id: input.id };
       }
-      const nextSort = (tx.select({ m: sql<number>`coalesce(max(${menuItems.sortOrder}), 0)` }).from(menuItems).get()?.m ?? 0) + 1;
-      const row = tx
+      const nextSort = ((await tx.select({ m: sql<number>`coalesce(max(${menuItems.sortOrder}), 0)` }).from(menuItems))[0]?.m ?? 0) + 1;
+      const row = (await tx
         .insert(menuItems)
         .values({
           name,
@@ -122,8 +122,7 @@ export async function saveMenuItem(app: AppContext, input: SaveMenuItemInput): P
           kdsEnabled: cat.sendsToKitchen,
           createdAt: app.now().toISOString(),
         })
-        .returning({ id: menuItems.id })
-        .get();
+        .returning({ id: menuItems.id }))[0]!;
       return { id: row.id };
     });
     if (oldFile) await removeStoredFile(dir, oldFile);
@@ -135,9 +134,9 @@ export async function saveMenuItem(app: AppContext, input: SaveMenuItemInput): P
 }
 
 /** Soft delete: past orders keep their link to the item. */
-export function deleteMenuItem(app: AppContext, id: number): void {
-  liveItem(app, id);
-  app.db.update(menuItems).set({ deletedAt: app.now().toISOString() }).where(eq(menuItems.id, id)).run();
+export async function deleteMenuItem(app: AppContext, id: number): Promise<void> {
+  await liveItem(app, id);
+  await app.db.update(menuItems).set({ deletedAt: app.now().toISOString() }).where(eq(menuItems.id, id));
 }
 
 export type MenuImage =
@@ -146,7 +145,7 @@ export type MenuImage =
 
 /** Open an item's photo. Found through the database row only; the request supplies just the id. */
 export async function openMenuImage(app: AppContext, id: number): Promise<MenuImage> {
-  const row = app.db.select({ image: menuItems.image }).from(menuItems).where(and(eq(menuItems.id, id), isNull(menuItems.deletedAt))).get();
+  const row = (await app.db.select({ image: menuItems.image }).from(menuItems).where(and(eq(menuItems.id, id), isNull(menuItems.deletedAt))))[0];
   const file = row?.image;
   if (!file || !SAFE_FILE_NAME.test(file)) return { ok: false, error: 'not_found' };
   const contentType = IMAGE_CONTENT_TYPES[path.extname(file).slice(1).toLowerCase() as ImageExt];

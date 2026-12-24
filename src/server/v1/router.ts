@@ -17,6 +17,7 @@ import { DomainError } from '../domain/errors';
 import { refusal } from '../legacy/support';
 import { allowedTopics } from '../live/stream';
 import { versionReader, type Versions } from '../live/watcher';
+import { errorMessage } from '../errors';
 
 export type V1Method = 'GET' | 'POST';
 
@@ -64,7 +65,7 @@ export function route<B = undefined>(def: RouteDefinition<B>): V1Route {
     topics: def.topics,
     async handle(call, params) {
       const guarded: Call = { ...call, endpoint: def.endpoint };
-      const auth = requireStaff(guarded, def.roles);
+      const auth = await requireStaff(guarded, def.roles);
       if (!auth.ok) return auth.response;
 
       let body = undefined as B;
@@ -74,7 +75,7 @@ export function route<B = undefined>(def: RouteDefinition<B>): V1Route {
         body = parsed.data;
       }
       // Before the data: a change in between makes these older than the data, which costs a read, never a miss.
-      const versions = def.topics ? versionsFor(call.app.db, auth.staff.role, def.topics) : undefined;
+      const versions = def.topics ? await versionsFor(call.app.db, auth.staff.role, def.topics) : undefined;
       try {
         const result = await def.run({ app: call.app, call: guarded, staff: auth.staff, params, body, query: new URL(call.req.url).searchParams });
         if (result instanceof Response) return result;
@@ -87,13 +88,13 @@ export function route<B = undefined>(def: RouteDefinition<B>): V1Route {
   };
 }
 
-const readers = new WeakMap<Db, () => Versions>();
+const readers = new WeakMap<Db, () => Promise<Versions>>();
 
 /** The current numbers of the topics, among those the role may follow. */
-function versionsFor(db: Db, role: StaffRole, topics: readonly LiveTopic[]): TopicVersions {
+async function versionsFor(db: Db, role: StaffRole, topics: readonly LiveTopic[]): Promise<TopicVersions> {
   let read = readers.get(db);
   if (!read) readers.set(db, (read = versionReader(db)));
-  const all = read();
+  const all = await read();
   const mine = new Set(allowedTopics(role, null));
   return Object.fromEntries(topics.filter((t) => mine.has(t)).map((t) => [t, all[t]]));
 }
@@ -127,7 +128,7 @@ export async function dispatchV1(app: AppContext, req: Request, routes: readonly
     try {
       return await r.handle({ app, req, endpoint: '' }, params);
     } catch (err) {
-      console.error(`v1 ${req.method} /${parts.join('/')} failed:`, err instanceof Error ? err.message : 'unknown error');
+      console.error(`v1 ${req.method} /${parts.join('/')} failed:`, errorMessage(err));
       return jsonError('server_error');
     }
   }

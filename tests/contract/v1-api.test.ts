@@ -12,17 +12,17 @@ let admin: Person, cashier: Person, netsi: Person, other: Person, kitchen: Perso
 let rice: number, cola: number;
 
 beforeEach(async () => {
-  app = createTestApp();
+  app = await createTestApp();
   admin = await addAndLogin(app, 'Boss', 'admin', '9999');
   cashier = await addAndLogin(app, 'Elias', 'cashier', '1111');
   netsi = await addAndLogin(app, 'Netsi', 'waitress', '2222');
   other = await addAndLogin(app, 'Sara', 'waitress', '2323');
   kitchen = await addAndLogin(app, 'Kitchen', 'kitchen', '3333');
-  addCategory(app, 'Chaofan', 0, true);
-  addCategory(app, 'Drinks', 1, false);
-  rice = addMenuItem(app, { name: 'Fried Rice', category: 'Chaofan', priceCents: 45050, kdsEnabled: true, kdsColor: '#ff8800' });
-  cola = addMenuItem(app, { name: 'Cola', category: 'Drinks', priceCents: 5000, kdsEnabled: false });
-  setSetting(app, 'no_receipt_names', 'Beu, Lomi');
+  await addCategory(app, 'Chaofan', 0, true);
+  await addCategory(app, 'Drinks', 1, false);
+  rice = await addMenuItem(app, { name: 'Fried Rice', category: 'Chaofan', priceCents: 45050, kdsEnabled: true, kdsColor: '#ff8800' });
+  cola = await addMenuItem(app, { name: 'Cola', category: 'Drinks', priceCents: 5000, kdsEnabled: false });
+  await setSetting(app, 'no_receipt_names', 'Beu, Lomi');
 });
 afterEach(() => app.cleanup());
 
@@ -118,7 +118,7 @@ describe('reads speak cents', () => {
   });
 
   it('the config lists payment methods, custom items and the reject window from the settings', async () => {
-    setSetting(app, 'reject_window_seconds', '120');
+    await setSetting(app, 'reject_window_seconds', '120');
     const cfg = (await get('config', netsi)).body;
     expect(cfg.reject_window_seconds).toBe(120);
     expect(cfg.payment_methods).toEqual(expect.arrayContaining([{ name: 'Cash', needs_receipt: false, icon: '/assets/payment/cash.svg' }, { name: 'CBE', needs_receipt: true, icon: '/assets/payment/cbe.jpeg' }]));
@@ -126,7 +126,7 @@ describe('reads speak cents', () => {
   });
 
   it('requests, waiters and the no-receipt names', async () => {
-    addRequest(app, 'The Bill', '7');
+    await addRequest(app, 'The Bill', '7');
     expect((await get('requests', netsi)).body.requests).toEqual([{ id: expect.any(Number), type: 'The Bill', table_no: '7' }]);
     expect((await get('waiters', cashier)).body.waiters.map((w: { name: string }) => w.name)).toEqual(['Netsi', 'Sara']);
     expect((await get('settings/no-receipt-names', netsi)).body.names).toBe('Beu, Lomi');
@@ -172,10 +172,10 @@ describe('the whole service through /api/v1', () => {
     expect((await post(`orders/${id}/complete`, cashier, { ...pay, amounts_cents: [100000, 14000] })).body.error).toBe('payment_mismatch');
     expect((await post(`orders/${id}/complete`, cashier, pay)).body).toEqual({ ok: true });
 
-    const row = app.db.select().from(orders).where(eq(orders.id, id)).get()!;
+    const row = (await app.db.select().from(orders).where(eq(orders.id, id)))[0]!;
     expect(row).toMatchObject({ status: 'completed', itemsTotalCents: 109100, tipCents: 5000, grandTotalCents: 114100, paymentAmount1Cents: 100000, paymentAmount2Cents: 14100, tipWaiter: 'Netsi', completedByName: 'Elias' });
-    expect(app.db.select().from(kdsLog).where(eq(kdsLog.orderId, id)).all()).toHaveLength(1);
-    expect(app.db.select().from(paymentReceipts).where(eq(paymentReceipts.orderId, id)).all()).toHaveLength(1);
+    expect(await app.db.select().from(kdsLog).where(eq(kdsLog.orderId, id)).orderBy(kdsLog.id)).toHaveLength(1);
+    expect(await app.db.select().from(paymentReceipts).where(eq(paymentReceipts.orderId, id)).orderBy(paymentReceipts.id)).toHaveLength(1);
     expect((await get('completed', cashier)).body.orders.map((o: { id: number }) => o.id)).toEqual([id]);
     const csv = await v1('GET', 'export/orders.csv', cashier, { query: 'start=2026-12-21&end=2026-12-21' });
     expect(csv.status).toBe(200);
@@ -188,12 +188,12 @@ describe('the whole service through /api/v1', () => {
     const bad = await post(`orders/${id}/complete`, cashier, { methods: ['Cash', 'Telebirr'], amounts_cents: [1, 1], tip_cents: 0, tip_note: '', tip_waiter: '' });
     expect(bad.body.error).toBe('payment_mismatch');
     expect((await post(`orders/${id}/complete`, cashier, { methods: ['Cash'], amounts_cents: [1], tip_cents: 0 })).body).toEqual({ ok: true });
-    expect(app.db.select().from(orders).where(eq(orders.id, id)).get()).toMatchObject({ itemsTotalCents: 5000, grandTotalCents: 5000, paymentAmount1Cents: 5000 });
+    expect((await app.db.select().from(orders).where(eq(orders.id, id)))[0]).toMatchObject({ itemsTotalCents: 5000, grandTotalCents: 5000, paymentAmount1Cents: 5000 });
   });
 
   it('edits, rejects and clears: remove and reduce an item, add items, reject inside and after the window, clear a request', async () => {
     const id = (await post('orders', cashier, { table_no: '3', waiter_id: netsi.id, items: [{ menu_item_id: rice, quantity: 3 }, { menu_item_id: cola, quantity: 1 }] })).body.id as number;
-    const items = app.db.select().from(orderItems).where(eq(orderItems.orderId, id)).all();
+    const items = await app.db.select().from(orderItems).where(eq(orderItems.orderId, id)).orderBy(orderItems.id);
     // Only an admin may reduce a quantity; a cashier removes inside the reject window.
     expect((await post(`order-items/${items[0]!.id}/reduce`, cashier, { quantity: 2 })).body.ok).toBe(false);
     expect((await post(`order-items/${items[0]!.id}/reduce`, admin, { quantity: 2 })).body.ok).toBe(true);
@@ -202,14 +202,14 @@ describe('the whole service through /api/v1', () => {
     expect((await post(`orders/${id}/items`, cashier, { items: [{ menu_item_id: cola, quantity: 2 }] })).body.ok).toBe(true);
     expect((await get('orders', cashier)).body.orders[0].total_cents).toBe(2 * 45050 + 2 * 5000);
 
-    setSetting(app, 'session_limit_seconds', '3600');
+    await setSetting(app, 'session_limit_seconds', '3600');
     app.advance(301);
     expect((await post(`orders/${id}/reject`, cashier, {})).body.error).toBe('admin_pin_required');
     expect((await post(`orders/${id}/reject`, cashier, { admin_pin: '0000' })).body.error).toBe('wrong_admin_pin');
     expect((await post(`orders/${id}/reject`, cashier, { admin_pin: '9999' })).body.ok).toBe(true);
     expect((await get('orders', cashier)).body.orders).toEqual([]);
 
-    const req = addRequest(app, 'Call Waiter', '2');
+    const req = await addRequest(app, 'Call Waiter', '2');
     expect((await post(`requests/${req}/clear`, netsi)).body).toEqual({ ok: true });
     expect((await post(`requests/${req}/clear`, netsi)).body).toEqual({ ok: true });
     expect((await get('requests', cashier)).body.requests).toEqual([]);

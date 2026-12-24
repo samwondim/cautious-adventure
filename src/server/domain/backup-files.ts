@@ -20,11 +20,11 @@ const CONTENT_TYPES: Record<string, string> = {
 /**
  * Open a stored backup. The file is found through its `backups` row, never through anything the request supplies: the
  * request carries only the row id. A stored name that is not a plain file name the app itself wrote, or whose type is
- * not one of the two we write for download, is never opened. (The full SQLite copy beside a snapshot holds PIN hashes
+ * not one of the two we write for download, is never opened. (The full database copy beside a snapshot holds PIN hashes
  * and the two secret settings, so it is never served.)
  */
 export async function openBackupFile(app: AppContext, id: number): Promise<BackupFile> {
-  const row = app.db.select().from(backups).where(eq(backups.id, id)).get();
+  const row = (await app.db.select().from(backups).where(eq(backups.id, id)))[0];
   if (!row) return { ok: false, error: 'not_found' };
   const contentType = CONTENT_TYPES[path.extname(row.file).toLowerCase()];
   if (!SAFE_BACKUP_NAME.test(row.file) || !contentType) return { ok: false, error: 'not_found' };

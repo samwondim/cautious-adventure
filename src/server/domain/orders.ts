@@ -1,4 +1,6 @@
 import { and, asc, desc, eq, gte, inArray, lt } from 'drizzle-orm';
+import type { Executor } from './tx';
+import { readTransaction } from '../../db/client';
 import { orderItems, orders, paymentReceipts, type StaffRole } from '../../db/schema';
 import type { AppContext } from '../context';
 import { getSetting } from './settings';
@@ -28,29 +30,29 @@ export interface PendingOrderJson {
 }
 
 /** Pending orders with their items and receipts, oldest first. */
-export function listPendingOrders(app: AppContext, viewer: Viewer): { waitress_manual: boolean; orders: PendingOrderJson[] } {
-  const { db } = app;
-  const now = app.now();
-  const rows = db
+export function listPendingOrders(app: AppContext, viewer: Viewer): Promise<{ waitress_manual: boolean; orders: PendingOrderJson[] }> {
+  return readTransaction(app.db, (db) => pendingOrders(db, viewer, app.now()));
+}
+
+async function pendingOrders(db: Executor, viewer: Viewer, now: Date): Promise<{ waitress_manual: boolean; orders: PendingOrderJson[] }> {
+  const rows = await db
     .select()
     .from(orders)
     .where(and(eq(orders.status, 'pending'), ownOnly(viewer)))
-    .orderBy(asc(orders.createdAt), asc(orders.id))
-    .all();
+    .orderBy(asc(orders.createdAt), asc(orders.id));
   const ids = rows.map((o) => o.id);
-  const items = ids.length ? db.select().from(orderItems).where(inArray(orderItems.orderId, ids)).orderBy(asc(orderItems.id)).all() : [];
+  const items = ids.length ? await db.select().from(orderItems).where(inArray(orderItems.orderId, ids)).orderBy(asc(orderItems.id)) : [];
   const receipts = ids.length
-    ? db
+    ? await db
         .select({ id: paymentReceipts.id, orderId: paymentReceipts.orderId, method: paymentReceipts.method })
         .from(paymentReceipts)
         .where(inArray(paymentReceipts.orderId, ids))
         .orderBy(asc(paymentReceipts.id))
-        .all()
     : [];
-  const rules = loadReceiptRules(db);
+  const rules = await loadReceiptRules(db);
 
   return {
-    waitress_manual: getSetting(db, 'waitress_manual_order') === '1',
+    waitress_manual: await getSetting(db, 'waitress_manual_order') === '1',
     orders: rows.map((o) => ({
       id: o.id,
       table_no: o.tableNo,
@@ -77,13 +79,12 @@ export interface CompletedOrderJson {
 }
 
 /** Orders completed during the current Addis calendar day, newest first. */
-export function listCompletedToday(app: AppContext, viewer: Viewer): CompletedOrderJson[] {
+export async function listCompletedToday(app: AppContext, viewer: Viewer): Promise<CompletedOrderJson[]> {
   const day = addisDayRange(app.now());
-  return app.db
+  return (await app.db
     .select({ id: orders.id, tableNo: orders.tableNo, waiterName: orders.waiterName, completedAt: orders.completedAt })
     .from(orders)
     .where(and(eq(orders.status, 'completed'), gte(orders.completedAt, day.start), lt(orders.completedAt, day.end), ownOnly(viewer)))
-    .orderBy(desc(orders.completedAt), desc(orders.id))
-    .all()
+    .orderBy(desc(orders.completedAt), desc(orders.id)))
     .map((o) => ({ id: o.id, table_no: o.tableNo, waiter_name: o.waiterName, completed_at: o.completedAt }));
 }

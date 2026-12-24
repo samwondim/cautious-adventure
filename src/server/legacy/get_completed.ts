@@ -4,9 +4,9 @@ import { listCompletedToday } from '../domain/orders';
 import type { LegacyEndpoint } from './types';
 
 export const get_completed: LegacyEndpoint = {
-  GET(call) {
-    const auth = requireStaff(call, ['admin', 'cashier', 'waitress']);
+  async GET(call) {
+    const auth = await requireStaff(call, ['admin', 'cashier', 'waitress']);
     if (!auth.ok) return auth.response;
-    return json({ ok: true, orders: listCompletedToday(call.app, auth.staff) });
+    return json({ ok: true, orders: await listCompletedToday(call.app, auth.staff) });
   },
 };

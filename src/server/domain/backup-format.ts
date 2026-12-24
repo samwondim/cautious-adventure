@@ -9,7 +9,7 @@
  * (settings in key order), money as decimal strings, datetimes as Addis local
  * time, flags as 0/1.
  *
- * What the legacy format cannot carry is left out here and kept by the SQLite
+ * What the legacy format cannot carry is left out here and kept by the database
  * copy written next to every snapshot (see backup.ts):
  *   - staff, sessions, login log and attempts, `order_events`, categories;
  *   - `orders.cancelled_at` and `orders.cancelled_by_id` (the legacy columns were never filled, and the
@@ -22,7 +22,7 @@
  * are left out unless the caller asks for them (`includeSecretSettings`, used by nothing that is served).
  */
 import { asc } from 'drizzle-orm';
-import type { Db } from '../../db/client';
+import type { Executor } from './tx';
 import * as s from '../../db/schema';
 import {
   centsToDecimal,
@@ -176,28 +176,27 @@ export interface BuildOptions {
   includeSecretSettings?: boolean;
 }
 
-/** Read every legacy table. Callers that need a consistent view run this inside one read transaction, or on a private copy. */
-export function buildLegacySnapshot(db: Db, opts: BuildOptions): LegacySnapshot {
-  const menu = db.select().from(s.menuItems).orderBy(asc(s.menuItems.id)).all().filter((m) => m.deletedAt === null);
+/** Read every legacy table. Callers that need a consistent view pass a `readTransaction`. */
+export async function buildLegacySnapshot(db: Executor, opts: BuildOptions): Promise<LegacySnapshot> {
+  const menu = (await db.select().from(s.menuItems).orderBy(asc(s.menuItems.id))).filter((m) => m.deletedAt === null);
   const menuIds = new Set(menu.map((m) => m.id));
-  const settingRows: LegacySetting[] = db
+  const settingRows: LegacySetting[] = (await db
     .select()
     .from(s.settings)
-    .orderBy(asc(s.settings.key))
-    .all()
+    .orderBy(asc(s.settings.key)))
     .filter((r) => opts.includeSecretSettings || !SECRET_SETTING_KEYS.includes(r.key))
     .map((r) => ({ setting_key: r.key, setting_value: r.value }));
 
   return {
     generated_at: legacyGeneratedAt(opts.now),
     tables: {
-      orders: db.select().from(s.orders).orderBy(asc(s.orders.id)).all().map(orderToLegacy),
-      order_items: db.select().from(s.orderItems).orderBy(asc(s.orderItems.id)).all().map((i) => orderItemToLegacy(i, menuIds)),
+      orders: (await db.select().from(s.orders).orderBy(asc(s.orders.id))).map(orderToLegacy),
+      order_items: (await db.select().from(s.orderItems).orderBy(asc(s.orderItems.id))).map((i) => orderItemToLegacy(i, menuIds)),
       menu_items: menu.map(menuItemToLegacy),
-      requests: db.select().from(s.requests).orderBy(asc(s.requests.id)).all().map(requestToLegacy),
+      requests: (await db.select().from(s.requests).orderBy(asc(s.requests.id))).map(requestToLegacy),
       settings: settingRows,
-      kds_log: db.select().from(s.kdsLog).orderBy(asc(s.kdsLog.id)).all().map(kdsLogToLegacy),
-      payment_receipts: db.select().from(s.paymentReceipts).orderBy(asc(s.paymentReceipts.id)).all().map(receiptToLegacy),
+      kds_log: (await db.select().from(s.kdsLog).orderBy(asc(s.kdsLog.id))).map(kdsLogToLegacy),
+      payment_receipts: (await db.select().from(s.paymentReceipts).orderBy(asc(s.paymentReceipts.id))).map(receiptToLegacy),
     },
   };
 }

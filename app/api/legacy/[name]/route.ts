@@ -8,7 +8,7 @@ type RouteContext = { params: Promise<{ name: string }> };
 
 async function handle(req: Request, { params }: RouteContext): Promise<Response> {
   const { name } = await params;
-  return dispatchLegacy(getAppContext(), req, name);
+  return dispatchLegacy(await getAppContext(), req, name);
 }
 
 export { handle as GET, handle as POST, handle as PUT, handle as PATCH, handle as DELETE };

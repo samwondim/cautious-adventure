@@ -30,7 +30,7 @@ export async function loginAction(_previous: LoginState, data: FormData): Promis
   const typedName = typeof raw.username === 'string' ? raw.username.slice(0, 100) : '';
   if (!parsed.success) return { ...failure('username_and_pin_required'), username: typedName };
 
-  const app = getAppContext();
+  const app = await getAppContext();
   const jar = await cookies();
   const head = await headers();
   const previous = jar.get(SESSION_COOKIE)?.value;

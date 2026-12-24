@@ -1,33 +1,31 @@
 /**
- * Usage: npm run db:verify -- <snapshot.json> [--db data/origin.db] [--receipts storage/receipts]
+ * Usage: npm run db:verify -- <snapshot.json> [--receipts storage/receipts]
  *
- * Re-runs the import checks against an existing database (read-only).
+ * Re-runs the import checks against the database named by `DATABASE_URL` (read-only).
  */
-import Database from 'better-sqlite3';
-import { drizzle } from 'drizzle-orm/better-sqlite3';
 import { parseArgs } from 'node:util';
-import * as schema from '../src/db/schema';
+import { closeDb, openDb, readTransaction } from '../src/db/client';
+import { databaseUrl } from '../src/server/context';
 import { loadSnapshot } from '../src/server/import/snapshot';
 import { verifyImport } from '../src/server/import/verify';
 
 const { values, positionals } = parseArgs({
   allowPositionals: true,
   options: {
-    db: { type: 'string', default: 'data/origin.db' },
     receipts: { type: 'string', default: 'storage/receipts' },
   },
 });
 
 const [snapshotFile] = positionals;
 if (!snapshotFile) {
-  console.error('Usage: npm run db:verify -- <snapshot.json> [--db data/origin.db] [--receipts storage/receipts]');
+  console.error('Usage: npm run db:verify -- <snapshot.json> [--receipts storage/receipts]');
   process.exit(2);
 }
 
-const sqlite = new Database(values.db, { readonly: true, fileMustExist: true });
-const db = drizzle(sqlite, { schema });
-const result = verifyImport(loadSnapshot(snapshotFile), db, values.receipts);
-sqlite.close();
+const snapshot = loadSnapshot(snapshotFile);
+const db = await openDb(databaseUrl());
+const result = await readTransaction(db, (tx) => verifyImport(snapshot, tx, values.receipts));
+await closeDb(db);
 
 let ok = true;
 for (const c of result.checks) {

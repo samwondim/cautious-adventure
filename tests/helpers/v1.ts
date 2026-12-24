@@ -30,7 +30,7 @@ export async function v1(method: 'GET' | 'POST', path: string, who: Person | nul
   return { status: res.status, body, headers: res.headers };
 }
 
-export function v1Raw(method: 'GET' | 'POST', path: string, who: Person | null, opts: Options = {}): Promise<Response> {
+export async function v1Raw(method: 'GET' | 'POST', path: string, who: Person | null, opts: Options = {}): Promise<Response> {
   const headers = new Headers({ host: 'localhost:3000', 'user-agent': 'vitest-agent' });
   if (!opts.form) headers.set('content-type', 'application/json');
   const origin = opts.origin === undefined ? ORIGIN : opts.origin;

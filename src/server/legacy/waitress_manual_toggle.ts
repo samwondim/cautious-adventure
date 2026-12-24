@@ -9,12 +9,12 @@ const body = z.object({ enabled: flag });
 
 export const waitress_manual_toggle: LegacyEndpoint = {
   async POST(call) {
-    const auth = requireStaff(call, ['admin', 'cashier']);
+    const auth = await requireStaff(call, ['admin', 'cashier']);
     if (!auth.ok) return auth.response;
     const parsed = await parseJson(call, body);
     if (!parsed.ok) return parsed.response;
-    return respond(() => {
-      setWaitressManualOrder(call.app.db, parsed.data.enabled);
+    return respond(async () => {
+      await setWaitressManualOrder(call.app.db, parsed.data.enabled);
       return { enabled: parsed.data.enabled };
     });
   },

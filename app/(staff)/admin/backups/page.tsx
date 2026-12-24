@@ -11,5 +11,5 @@ export default async function BackupsPage() {
   const access = await getPageStaff(['admin'], '/admin/backups');
   if (!access.ok) return <NotAllowed role={access.staff.role} />;
   const app = await pageAppContext();
-  return <BackupsView backups={listBackups(app)} usage={storageUsage(app)} />;
+  return <BackupsView backups={await listBackups(app)} usage={storageUsage(app)} />;
 }

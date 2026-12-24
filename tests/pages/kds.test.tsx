@@ -13,8 +13,8 @@ import type { ApiKdsOrder } from '../../src/lib/api/types';
 import { makeFlash, type Ticket } from '../../src/lib/screens/kds-board';
 
 let app: TestApp;
-beforeEach(() => {
-  app = createTestApp();
+beforeEach(async () => {
+  app = await createTestApp();
   resetRequest();
 });
 afterEach(() => app.cleanup());
@@ -26,7 +26,7 @@ describe('/kds access', () => {
 
   it.each(['admin', 'cashier', 'kitchen'] as const)('opens for %s', async (role) => {
     await signInAs(app, `User ${role}`, role);
-    const markup = await html(KdsPage());
+    const markup = await html(await KdsPage());
     const plain = text(markup);
     expect(plain).toContain('Kitchen display');
     expect(plain).toContain(`User ${role}`);
@@ -39,7 +39,7 @@ describe('/kds access', () => {
 
   it('shows a waitress the Not allowed page, not the kitchen board', async () => {
     await signInAs(app, 'Netsi', 'waitress');
-    const plain = text(await html(KdsPage()));
+    const plain = text(await html(await KdsPage()));
     expect(plain).toContain('Not allowed');
     expect(plain).not.toContain('Kitchen display');
   });

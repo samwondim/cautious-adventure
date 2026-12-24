@@ -8,9 +8,12 @@
  *  - The imported history has kitchen rows for orders and items that no longer exist. They are counted and shown,
  *    flagged ("Deleted order", "Deleted item"), never hidden. Rows of cancelled orders are flagged the same way.
  */
+import { sql } from 'drizzle-orm';
+import { readTransaction } from '../../../db/client';
 import type { StaffRole } from '../../../db/schema';
 import type { AppContext } from '../../context';
 import { DomainError } from '../errors';
+import type { Executor } from '../tx';
 import type { DayRange } from './range';
 
 export const KITCHEN_ROLES: readonly StaffRole[] = ['admin'];
@@ -71,36 +74,30 @@ interface Viewer {
   role: StaffRole;
 }
 
-export function kitchenReport(app: AppContext, viewer: Viewer, range: DayRange, opts: { onlyDifferences?: boolean; page?: number } = {}): KitchenReport {
+export async function kitchenReport(app: AppContext, viewer: Viewer, range: DayRange, opts: { onlyDifferences?: boolean; page?: number } = {}): Promise<KitchenReport> {
   if (!KITCHEN_ROLES.includes(viewer.role)) throw new DomainError('not_allowed');
-  const client = app.db.$client;
-  const args = [range.from, range.until];
+  return readTransaction(app.db, (db) => buildKitchenReport(db, range, opts));
+}
 
-  const cardsRow = client
-    .prepare(
-      `SELECT coalesce(sum(quantity), 0) AS cooked, count(DISTINCT menu_item_id) AS dishes, count(DISTINCT order_id) AS served, avg(prep_seconds) AS avg_seconds
-         FROM kds_log WHERE ready_at >= ? AND ready_at < ?`,
-    )
-    .get(...args) as { cooked: number; dishes: number; served: number; avg_seconds: number | null };
+async function buildKitchenReport(db: Executor, range: DayRange, opts: { onlyDifferences?: boolean; page?: number }): Promise<KitchenReport> {
+  const [cardsRow] = (await db.execute<{ cooked: number; dishes: number; served: number; avg_seconds: number | null }>(sql`
+    SELECT coalesce(sum(quantity), 0) AS cooked, count(DISTINCT menu_item_id) AS dishes, count(DISTINCT order_id) AS served, avg(prep_seconds) AS avg_seconds
+      FROM kds_log WHERE ready_at >= ${range.from} AND ready_at < ${range.until}`)) as unknown as [{ cooked: number; dishes: number; served: number; avg_seconds: number | null }];
 
   const cooked = (
-    client
-      .prepare(
-        `SELECT menu_item_id AS id, (SELECT l2.item_name FROM kds_log l2 WHERE l2.menu_item_id = k.menu_item_id ORDER BY l2.id DESC LIMIT 1) AS name,
-                sum(quantity) AS quantity, avg(prep_seconds) AS avg_seconds, max(prep_seconds) AS slowest
-           FROM kds_log k WHERE ready_at >= ? AND ready_at < ? GROUP BY menu_item_id ORDER BY quantity DESC, name`,
-      )
-      .all(...args) as { id: number; name: string; quantity: number; avg_seconds: number | null; slowest: number | null }[]
+    await db.execute<{ id: number; name: string; quantity: number; avg_seconds: number | null; slowest: number | null }>(sql`
+      SELECT menu_item_id AS id, (SELECT l2.item_name FROM kds_log l2 WHERE l2.menu_item_id = k.menu_item_id ORDER BY l2.id DESC LIMIT 1) AS name,
+             sum(quantity) AS quantity, avg(prep_seconds) AS avg_seconds, max(prep_seconds) AS slowest
+        FROM kds_log k WHERE ready_at >= ${range.from} AND ready_at < ${range.until} GROUP BY menu_item_id ORDER BY quantity DESC, name, menu_item_id`)
   ).map((r) => ({ menuItemId: r.id, name: r.name, quantity: r.quantity, avgSeconds: r.avg_seconds, slowestSeconds: r.slowest }));
 
-  const soldRows = client
-    .prepare(
-      `SELECT i.menu_item_id AS id, (SELECT i2.item_name FROM order_items i2 WHERE i2.menu_item_id = i.menu_item_id ORDER BY i2.id DESC LIMIT 1) AS name, sum(i.quantity) AS quantity
-         FROM order_items i JOIN orders o ON o.id = i.order_id
-        WHERE o.status = 'completed' AND o.completed_at >= ? AND o.completed_at < ? AND i.kds_status <> 'none' AND i.menu_item_id IS NOT NULL
-        GROUP BY i.menu_item_id`,
-    )
-    .all(...args) as { id: number; name: string; quantity: number }[];
+  const soldRows = [
+    ...(await db.execute<{ id: number; name: string; quantity: number }>(sql`
+      SELECT i.menu_item_id AS id, (SELECT i2.item_name FROM order_items i2 WHERE i2.menu_item_id = i.menu_item_id ORDER BY i2.id DESC LIMIT 1) AS name, sum(i.quantity) AS quantity
+        FROM order_items i JOIN orders o ON o.id = i.order_id
+       WHERE o.status = 'completed' AND o.completed_at >= ${range.from} AND o.completed_at < ${range.until} AND i.kds_status <> 'none' AND i.menu_item_id IS NOT NULL
+       GROUP BY i.menu_item_id ORDER BY i.menu_item_id`)),
+  ];
   const sold = new Map(soldRows.map((r) => [r.id, r]));
 
   const compareById = new Map<number, CompareRow>();
@@ -112,46 +109,41 @@ export function kitchenReport(app: AppContext, viewer: Viewer, range: DayRange, 
   const onlyDifferences = opts.onlyDifferences === true;
   const totalSold = soldRows.reduce((a, r) => a + r.quantity, 0);
 
-  const flagged = client
-    .prepare(
-      `SELECT coalesce(sum(o.id IS NULL), 0) AS deleted_order, coalesce(sum(i.id IS NULL), 0) AS deleted_item, coalesce(sum(o.status = 'cancelled'), 0) AS cancelled_order
-         FROM kds_log k LEFT JOIN orders o ON o.id = k.order_id LEFT JOIN order_items i ON i.id = k.order_item_id
-        WHERE k.ready_at >= ? AND k.ready_at < ?`,
-    )
-    .get(...args) as { deleted_order: number; deleted_item: number; cancelled_order: number };
+  const [flagged] = (await db.execute<{ deleted_order: number; deleted_item: number; cancelled_order: number }>(sql`
+    SELECT count(*) FILTER (WHERE o.id IS NULL) AS deleted_order, count(*) FILTER (WHERE i.id IS NULL) AS deleted_item, count(*) FILTER (WHERE o.status = 'cancelled') AS cancelled_order
+      FROM kds_log k LEFT JOIN orders o ON o.id = k.order_id LEFT JOIN order_items i ON i.id = k.order_item_id
+     WHERE k.ready_at >= ${range.from} AND k.ready_at < ${range.until}`)) as unknown as [{ deleted_order: number; deleted_item: number; cancelled_order: number }];
 
-  const total = cardsRow.served;
+  const total = cardsRow!.served;
   const pageCount = Math.max(1, Math.ceil(total / SENT_PAGE_SIZE));
   const page = Math.min(Math.max(1, Math.trunc(opts.page ?? 1) || 1), pageCount);
-  const groups = client
-    .prepare(
-      `SELECT order_id AS id, max(ready_at) AS last FROM kds_log WHERE ready_at >= ? AND ready_at < ?
-        GROUP BY order_id ORDER BY last DESC, order_id DESC LIMIT ? OFFSET ?`,
-    )
-    .all(...args, SENT_PAGE_SIZE, (page - 1) * SENT_PAGE_SIZE) as { id: number; last: string }[];
+  const groups = [
+    ...(await db.execute<{ id: number; last: string }>(sql`
+      SELECT order_id AS id, max(ready_at) AS last FROM kds_log WHERE ready_at >= ${range.from} AND ready_at < ${range.until}
+       GROUP BY order_id ORDER BY last DESC, order_id DESC LIMIT ${SENT_PAGE_SIZE} OFFSET ${(page - 1) * SENT_PAGE_SIZE}`)),
+  ];
 
   const orders: SentOrder[] = [];
   if (groups.length) {
-    const marks = groups.map(() => '?').join(',');
-    const lines = client
-      .prepare(
-        `SELECT k.id, k.order_id, k.table_no, k.item_name, k.quantity, k.prep_seconds, k.ready_by, k.ready_at, o.id AS o_id, o.status AS o_status, i.id AS i_id
-           FROM kds_log k LEFT JOIN orders o ON o.id = k.order_id LEFT JOIN order_items i ON i.id = k.order_item_id
-          WHERE k.ready_at >= ? AND k.ready_at < ? AND k.order_id IN (${marks}) ORDER BY k.ready_at, k.id`,
-      )
-      .all(...args, ...groups.map((g) => g.id)) as {
-      id: number;
-      order_id: number;
-      table_no: string;
-      item_name: string;
-      quantity: number;
-      prep_seconds: number | null;
-      ready_by: string;
-      ready_at: string;
-      o_id: number | null;
-      o_status: string | null;
-      i_id: number | null;
-    }[];
+    const ids = sql.join(groups.map((g) => sql`${g.id}`), sql`, `);
+    const lines = [
+      ...(await db.execute<{
+        id: number;
+        order_id: number;
+        table_no: string;
+        item_name: string;
+        quantity: number;
+        prep_seconds: number | null;
+        ready_by: string;
+        ready_at: string;
+        o_id: number | null;
+        o_status: string | null;
+        i_id: number | null;
+      }>(sql`
+        SELECT k.id, k.order_id, k.table_no, k.item_name, k.quantity, k.prep_seconds, k.ready_by, k.ready_at, o.id AS o_id, o.status AS o_status, i.id AS i_id
+          FROM kds_log k LEFT JOIN orders o ON o.id = k.order_id LEFT JOIN order_items i ON i.id = k.order_item_id
+         WHERE k.ready_at >= ${range.from} AND k.ready_at < ${range.until} AND k.order_id IN (${ids}) ORDER BY k.ready_at, k.id`)),
+    ];
     const byOrder = new Map<number, typeof lines>();
     for (const l of lines) byOrder.set(l.order_id, [...(byOrder.get(l.order_id) ?? []), l]);
     for (const g of groups) {
@@ -182,10 +174,10 @@ export function kitchenReport(app: AppContext, viewer: Viewer, range: DayRange, 
 
   return {
     range,
-    cards: { itemsCooked: cardsRow.cooked, dishes: cardsRow.dishes, ordersServed: cardsRow.served, avgSeconds: cardsRow.avg_seconds, sold: totalSold, difference: cardsRow.cooked - totalSold },
+    cards: { itemsCooked: cardsRow!.cooked, dishes: cardsRow!.dishes, ordersServed: cardsRow!.served, avgSeconds: cardsRow!.avg_seconds, sold: totalSold, difference: cardsRow!.cooked - totalSold },
     cooked,
     compare: { rows: onlyDifferences ? allCompare.filter((r) => r.difference !== 0) : allCompare, differences: allCompare.filter((r) => r.difference !== 0).length, onlyDifferences },
-    flagged: { deletedOrder: flagged.deleted_order, deletedItem: flagged.deleted_item, cancelledOrder: flagged.cancelled_order },
+    flagged: { deletedOrder: flagged!.deleted_order, deletedItem: flagged!.deleted_item, cancelledOrder: flagged!.cancelled_order },
     sent: { page, pageCount, first: total === 0 ? 0 : (page - 1) * SENT_PAGE_SIZE + 1, last: (page - 1) * SENT_PAGE_SIZE + orders.length, total, orders },
   };
 }

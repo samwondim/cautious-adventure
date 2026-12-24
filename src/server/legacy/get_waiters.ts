@@ -4,9 +4,9 @@ import { listWaiters } from '../domain/requests';
 import type { LegacyEndpoint } from './types';
 
 export const get_waiters: LegacyEndpoint = {
-  GET(call) {
-    const auth = requireStaff(call, ['admin', 'cashier']);
+  async GET(call) {
+    const auth = await requireStaff(call, ['admin', 'cashier']);
     if (!auth.ok) return auth.response;
-    return json({ ok: true, waiters: listWaiters(call.app) });
+    return json({ ok: true, waiters: await listWaiters(call.app) });
   },
 };

@@ -1,5 +1,6 @@
 import { failure, type ActionResult } from '../../lib/action-result';
 import { DomainError } from '../domain/errors';
+import { errorMessage } from '../errors';
 
 /**
  * Run a domain function for a Server Action. A rule refusal (a `DomainError`) becomes `{ok:false, error, message}` with
@@ -14,7 +15,7 @@ export async function runDomain<T extends object = object>(action: () => T | Pro
       const retry = err.extra.retry_after_seconds;
       return failure(err.code, typeof retry === 'number' ? { retryAfterSeconds: retry } : {});
     }
-    console.error('server action failed:', err instanceof Error ? err.message : 'unknown error');
+    console.error('server action failed:', errorMessage(err));
     return failure('server_error');
   }
 }

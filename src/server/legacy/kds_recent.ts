@@ -4,9 +4,9 @@ import { listRecentlyReady } from '../domain/kds';
 import type { LegacyEndpoint } from './types';
 
 export const kds_recent: LegacyEndpoint = {
-  GET(call) {
-    const auth = requireStaff(call, ['admin', 'cashier', 'kitchen']);
+  async GET(call) {
+    const auth = await requireStaff(call, ['admin', 'cashier', 'kitchen']);
     if (!auth.ok) return auth.response;
-    return json({ ok: true, orders: listRecentlyReady(call.app) });
+    return json({ ok: true, orders: await listRecentlyReady(call.app) });
   },
 };

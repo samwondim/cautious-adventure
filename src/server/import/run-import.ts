@@ -1,12 +1,13 @@
 /**
- * Snapshot -> SQLite import (PORT_PLAN.md section 5.1).
+ * Snapshot -> PostgreSQL import (PORT_PLAN.md section 5.1).
  *
- * Never touches an existing database or storage folder: it builds into
- * temporary paths and renames them into place only when everything succeeded.
+ * Never touches a database that holds data, or an existing storage folder: the rows are written and checked in one
+ * transaction and the photos into a temporary folder, and both are put in place only when everything succeeded.
  */
 import { copyFileSync, existsSync, mkdirSync, readdirSync, renameSync, rmSync } from 'node:fs';
 import path from 'node:path';
-import { migrateDb, openDb, type Db } from '../../db/client';
+import { sql } from 'drizzle-orm';
+import { migrateDb, writeTransaction, type Db, type Tx } from '../../db/client';
 import * as s from '../../db/schema';
 import { addisToUtc, addisToUtcOrNull, decimalToCents, decimalToCentsOrNull, flag } from './convert';
 import { DEFAULT_SETTINGS, encodeSetting, orderCategories } from './defaults';
@@ -16,12 +17,13 @@ import { collectSightings, rebuildStaff, type RebuiltStaff } from './staff';
 export interface ImportOptions {
   snapshot: LegacySnapshot;
   receiptsDir: string;
-  outFile: string;
+  /** The database to build. It is migrated, and must not hold any of the imported data. */
+  db: Db;
   storageDir: string;
-  /** Runs against the finished temporary database and receipts folder; throw to abort the import. */
+  /** Runs against the written, not yet committed rows and the temporary receipts folder; throw to abort the import. */
   /** `throw` (default): one staff ID under two names stops the import. `latest`: use the name on the highest order, for restoring a backup taken after an account was renamed. */
   nameConflict?: 'throw' | 'latest';
-  beforeCommit?: (db: Db, receiptsDir: string) => void;
+  beforeCommit?: (db: Tx, receiptsDir: string) => void | Promise<void>;
 }
 
 export interface ImportReport {
@@ -36,16 +38,21 @@ export interface ImportReport {
 
 const CHUNK = 400;
 
-function insertChunked<T>(rows: T[], insert: (chunk: T[]) => void): void {
-  for (let i = 0; i < rows.length; i += CHUNK) insert(rows.slice(i, i + CHUNK));
+async function insertChunked<T>(rows: T[], insert: (chunk: T[]) => unknown): Promise<void> {
+  for (let i = 0; i < rows.length; i += CHUNK) await insert(rows.slice(i, i + CHUNK));
 }
 
-export function runImport(opts: ImportOptions): ImportReport {
-  const { snapshot, receiptsDir, outFile, storageDir } = opts;
+/** The tables the import fills. All must be empty. */
+const IMPORTED_TABLES = ['staff', 'menu_categories', 'menu_items', 'orders', 'order_items', 'kds_log', 'payment_receipts', 'requests', 'settings'] as const;
+
+/** The rows carry the legacy ids, so the next id of each table has to be moved past them. */
+const TABLES_WITH_IDS = ['staff', 'menu_categories', 'menu_items', 'orders', 'order_items', 'kds_log', 'payment_receipts', 'requests'] as const;
+
+export async function runImport(opts: ImportOptions): Promise<ImportReport> {
+  const { snapshot, receiptsDir, db, storageDir } = opts;
   const t = snapshot.tables;
   const receiptsOut = path.join(storageDir, 'receipts');
 
-  if (existsSync(outFile)) throw new Error(`Refusing to overwrite existing database ${outFile}`);
   if (existsSync(receiptsOut)) throw new Error(`Refusing to overwrite existing folder ${receiptsOut}`);
   if (!existsSync(receiptsDir)) throw new Error(`Receipts folder not found: ${receiptsDir}`);
 
@@ -64,25 +71,25 @@ export function runImport(opts: ImportOptions): ImportReport {
     .filter((o) => o.status === 'pending')
     .map((o) => ({ id: o.id, tableNo: o.table_no, createdAt: addisToUtc(o.created_at) }));
 
-  mkdirSync(path.dirname(outFile), { recursive: true });
-  const tmpDb = `${outFile}.tmp-${process.pid}`;
   const tmpReceipts = `${receiptsOut}.tmp-${process.pid}`;
-  rmSync(tmpDb, { force: true });
   rmSync(tmpReceipts, { recursive: true, force: true });
 
-  let db: Db | undefined;
+  await migrateDb(db);
+  let receiptsInPlace = false;
   try {
-    db = openDb(tmpDb);
-    migrateDb(db);
-    const conn = db;
-    conn.transaction((tx) => {
-      insertChunked(staffRows, (c) =>
-        tx.insert(s.staff).values(c.map((r) => ({ id: r.id, name: r.name, role: r.role, active: false, pinHash: null }))).run(),
+    await writeTransaction(db, async (tx) => {
+      for (const table of IMPORTED_TABLES) {
+        const rows = await tx.execute(sql`SELECT 1 FROM ${sql.identifier(table)} LIMIT 1`);
+        if (rows.length) throw new Error(`Refusing to overwrite existing database: the table ${table} already holds data`);
+      }
+
+      await insertChunked(staffRows, (c) =>
+        tx.insert(s.staff).values(c.map((r) => ({ id: r.id, name: r.name, role: r.role, active: false, pinHash: null }))),
       );
 
-      insertChunked(orderCategories(t.menu_items.map((m) => m.category)), (c) => tx.insert(s.menuCategories).values(c).run()); // a backup with no menu is valid
+      await insertChunked(orderCategories(t.menu_items.map((m) => m.category)), (c) => tx.insert(s.menuCategories).values(c)); // a backup with no menu is valid
 
-      insertChunked(t.menu_items, (c) =>
+      await insertChunked(t.menu_items, (c) =>
         tx
           .insert(s.menuItems)
           .values(
@@ -101,11 +108,10 @@ export function runImport(opts: ImportOptions): ImportReport {
               kdsTakeaway: flag(m.kds_takeaway),
               createdAt: addisToUtc(m.created_at),
             })),
-          )
-          .run(),
+          ),
       );
 
-      insertChunked(t.orders, (c) =>
+      await insertChunked(t.orders, (c) =>
         tx
           .insert(s.orders)
           .values(
@@ -137,11 +143,10 @@ export function runImport(opts: ImportOptions): ImportReport {
               receiptsPurged: flag(o.receipts_purged),
               ownerAdded: flag(o.owner_added),
             })),
-          )
-          .run(),
+          ),
       );
 
-      insertChunked(t.order_items, (c) =>
+      await insertChunked(t.order_items, (c) =>
         tx
           .insert(s.orderItems)
           .values(
@@ -157,11 +162,10 @@ export function runImport(opts: ImportOptions): ImportReport {
               kdsReadyAt: addisToUtcOrNull(i.kds_ready_at),
               kdsReadyBy: i.kds_ready_by,
             })),
-          )
-          .run(),
+          ),
       );
 
-      insertChunked(t.kds_log, (c) =>
+      await insertChunked(t.kds_log, (c) =>
         tx
           .insert(s.kdsLog)
           .values(
@@ -178,11 +182,10 @@ export function runImport(opts: ImportOptions): ImportReport {
               prepSeconds: k.prep_seconds,
               readyBy: k.ready_by,
             })),
-          )
-          .run(),
+          ),
       );
 
-      insertChunked(t.payment_receipts, (c) =>
+      await insertChunked(t.payment_receipts, (c) =>
         tx
           .insert(s.paymentReceipts)
           .values(
@@ -219,15 +222,13 @@ export function runImport(opts: ImportOptions): ImportReport {
               keptCompletedAt: addisToUtcOrNull(r.kept_completed_at),
               keptGrandTotalCents: decimalToCentsOrNull(r.kept_grand_total),
             })),
-          )
-          .run(),
+          ),
       );
 
-      insertChunked(t.requests, (c) =>
+      await insertChunked(t.requests, (c) =>
         tx
           .insert(s.requests)
-          .values(c.map((r) => ({ id: r.id, type: r.type, tableNo: r.table_no, createdAt: addisToUtc(r.created_at), clearedAt: addisToUtcOrNull(r.cleared_at) })))
-          .run(),
+          .values(c.map((r) => ({ id: r.id, type: r.type, tableNo: r.table_no, createdAt: addisToUtc(r.created_at), clearedAt: addisToUtcOrNull(r.cleared_at) }))),
       );
 
       const legacyKeys = new Set(t.settings.map((x) => x.setting_key));
@@ -237,32 +238,25 @@ export function runImport(opts: ImportOptions): ImportReport {
           .filter(([k]) => !legacyKeys.has(k))
           .map(([key, value]) => ({ key, value: encodeSetting(value) })),
       ];
-      tx.insert(s.settings).values(settingRows).run();
+      await tx.insert(s.settings).values(settingRows);
+
+      for (const table of TABLES_WITH_IDS) {
+        await tx.execute(sql`SELECT setval(pg_get_serial_sequence(${table}, 'id'), max(id)) FROM ${sql.identifier(table)} HAVING max(id) IS NOT NULL`);
+      }
+
+      mkdirSync(tmpReceipts, { recursive: true });
+      for (const file of expected) copyFileSync(path.join(receiptsDir, file), path.join(tmpReceipts, file));
+
+      // Last chance to reject the import before anything is put in place.
+      await opts.beforeCommit?.(tx, tmpReceipts);
+
+      mkdirSync(path.dirname(receiptsOut), { recursive: true });
+      renameSync(tmpReceipts, receiptsOut);
+      receiptsInPlace = true;
     });
-
-    const fkProblems = conn.$client.pragma('foreign_key_check') as unknown[];
-    if (fkProblems.length) throw new Error(`Foreign key check failed: ${JSON.stringify(fkProblems.slice(0, 5))}`);
-    const integrity = conn.$client.pragma('integrity_check', { simple: true });
-    if (integrity !== 'ok') throw new Error(`SQLite integrity check failed: ${String(integrity)}`);
-
-    mkdirSync(tmpReceipts, { recursive: true });
-    for (const file of expected) copyFileSync(path.join(receiptsDir, file), path.join(tmpReceipts, file));
-
-    // Last chance to reject the import before anything is put in place.
-    opts.beforeCommit?.(conn, tmpReceipts);
-
-    conn.$client.pragma('wal_checkpoint(TRUNCATE)');
-    conn.$client.close();
-    db = undefined;
-
-    mkdirSync(path.dirname(receiptsOut), { recursive: true });
-    renameSync(tmpReceipts, receiptsOut);
-    renameSync(tmpDb, outFile);
-    for (const suffix of ['-wal', '-shm']) rmSync(`${tmpDb}${suffix}`, { force: true });
   } catch (err) {
-    db?.$client.close();
-    for (const f of [tmpDb, `${tmpDb}-wal`, `${tmpDb}-shm`]) rmSync(f, { force: true });
     rmSync(tmpReceipts, { recursive: true, force: true });
+    if (receiptsInPlace) rmSync(receiptsOut, { recursive: true, force: true }); // the commit itself failed
     throw err;
   }
 

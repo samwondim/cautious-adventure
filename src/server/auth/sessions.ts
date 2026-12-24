@@ -35,9 +35,9 @@ export function newToken(): string {
 }
 
 /** Idle timeout in seconds for a role, read from settings on every call so an admin change applies at once. */
-export function idleTimeoutSeconds(db: Db, role: StaffRole): number {
+export async function idleTimeoutSeconds(db: Db, role: StaffRole): Promise<number> {
   if (role === 'kitchen') return KITCHEN_IDLE_SECONDS;
-  const row = db.select({ v: settings.value }).from(settings).where(eq(settings.key, 'session_limit_seconds')).get();
+  const row = (await db.select({ v: settings.value }).from(settings).where(eq(settings.key, 'session_limit_seconds')))[0];
   const n = Number(row?.v);
   return Number.isInteger(n) && n > 0 ? n : DEFAULT_IDLE_SECONDS;
 }
@@ -77,11 +77,11 @@ export interface NewSessionMeta {
   userAgent: string | null;
 }
 
-export function createSession(app: AppContext, member: SessionStaff, meta: NewSessionMeta): string {
+export async function createSession(app: AppContext, member: SessionStaff, meta: NewSessionMeta): Promise<string> {
   const token = newToken();
   const now = app.now();
-  const idle = idleTimeoutSeconds(app.db, member.role);
-  app.db
+  const idle = await idleTimeoutSeconds(app.db, member.role);
+  await app.db
     .insert(sessions)
     .values({
       id: hashToken(token),
@@ -91,10 +91,9 @@ export function createSession(app: AppContext, member: SessionStaff, meta: NewSe
       expiresAt: new Date(now.getTime() + idle * 1000).toISOString(),
       ip: meta.ip,
       userAgent: meta.userAgent,
-    })
-    .run();
+    });
   // Housekeeping: drop sessions that have been dead for over a day.
-  app.db.delete(sessions).where(lt(sessions.expiresAt, new Date(now.getTime() - 86_400_000).toISOString())).run();
+  await app.db.delete(sessions).where(lt(sessions.expiresAt, new Date(now.getTime() - 86_400_000).toISOString()));
   return token;
 }
 
@@ -123,16 +122,16 @@ export interface AuthenticateOptions {
  * shorter). The idle check compares against the stored time, so a session can
  * lapse up to that interval earlier than the exact idle limit, never later.
  */
-export function authenticate(app: AppContext, req: Request): Authenticated | null {
-  return authenticateToken(app, readSessionToken(req));
+export async function authenticate(app: AppContext, req: Request): Promise<Authenticated | null> {
+  return await authenticateToken(app, readSessionToken(req));
 }
 
 /** The same check for a token read some other way, for example from `cookies()` in a page or a Server Action. */
-export function authenticateToken(app: AppContext, token: string | null | undefined, { refresh = true }: AuthenticateOptions = {}): Authenticated | null {
+export async function authenticateToken(app: AppContext, token: string | null | undefined, { refresh = true }: AuthenticateOptions = {}): Promise<Authenticated | null> {
   if (!isSessionToken(token)) return null;
   const id = hashToken(token);
   const { db } = app;
-  const row = db
+  const row = (await db
     .select({
       lastSeenAt: sessions.lastSeenAt,
       staffId: staff.id,
@@ -143,40 +142,40 @@ export function authenticateToken(app: AppContext, token: string | null | undefi
     })
     .from(sessions)
     .innerJoin(staff, eq(staff.id, sessions.staffId))
-    .where(eq(sessions.id, id))
-    .get();
+    .where(eq(sessions.id, id)))[0];
   if (!row) return null;
 
   const now = app.now();
-  const idleMs = idleTimeoutSeconds(db, row.role) * 1000;
+  const idleMs = await idleTimeoutSeconds(db, row.role) * 1000;
   const expired = now.getTime() - Date.parse(row.lastSeenAt) > idleMs;
   if (expired || !row.active || row.deletedAt !== null) {
-    db.delete(sessions).where(eq(sessions.id, id)).run();
+    await db.delete(sessions).where(eq(sessions.id, id));
     return null;
   }
 
   const sinceWrite = now.getTime() - Date.parse(row.lastSeenAt);
   if (refresh && (sinceWrite < 0 || sinceWrite >= Math.min(ACTIVITY_WRITE_INTERVAL_MS, idleMs / 10))) {
     const stamp = now.toISOString();
-    db.transaction((tx) => {
-      tx.update(sessions)
+    // The staff row first, then the session: `staff_manage` locks them in that order, so the two cannot deadlock.
+    await db.transaction(async (tx) => {
+      await tx.update(staff).set({ lastActiveAt: stamp }).where(eq(staff.id, row.staffId));
+      await tx
+        .update(sessions)
         .set({ lastSeenAt: stamp, expiresAt: new Date(now.getTime() + idleMs).toISOString() })
-        .where(eq(sessions.id, id))
-        .run();
-      tx.update(staff).set({ lastActiveAt: stamp }).where(eq(staff.id, row.staffId)).run();
+        .where(eq(sessions.id, id));
     });
   }
   return { staff: { id: row.staffId, name: row.name, role: row.role }, sessionId: id };
 }
 
-export function deleteSession(db: Db, sessionId: string): void {
-  db.delete(sessions).where(eq(sessions.id, sessionId)).run();
+export async function deleteSession(db: Db, sessionId: string): Promise<void> {
+  await db.delete(sessions).where(eq(sessions.id, sessionId));
 }
 
 /**
  * Log a staff member out everywhere. `staff_manage` (phase 4) must call this
  * when it deactivates or deletes an account.
  */
-export function deleteSessionsForStaff(db: Executor, staffId: number): number {
-  return db.delete(sessions).where(eq(sessions.staffId, staffId)).run().changes;
+export async function deleteSessionsForStaff(db: Executor, staffId: number): Promise<number> {
+  return (await db.delete(sessions).where(eq(sessions.staffId, staffId))).count;
 }

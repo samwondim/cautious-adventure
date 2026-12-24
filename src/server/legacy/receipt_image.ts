@@ -8,7 +8,7 @@ const query = z.object({ id: z.coerce.number().int().positive() });
 
 export const receipt_image: LegacyEndpoint = {
   async GET(call) {
-    const auth = requireStaff(call, ['admin', 'cashier', 'waitress']);
+    const auth = await requireStaff(call, ['admin', 'cashier', 'waitress']);
     if (!auth.ok) return auth.response;
     const parsed = query.safeParse({ id: new URL(call.req.url).searchParams.get('id') });
     if (!parsed.success) return jsonError('not_found');

@@ -30,14 +30,13 @@ export interface StaffRow {
 }
 
 /** Accounts that are not deleted, active ones first, then by name. */
-export function listStaff(app: AppContext, viewer: Viewer): StaffRow[] {
+export async function listStaff(app: AppContext, viewer: Viewer): Promise<StaffRow[]> {
   assertAdmin(viewer);
-  return app.db
+  return (await app.db
     .select()
     .from(staff)
     .where(isNull(staff.deletedAt))
-    .orderBy(desc(staff.active), asc(sql`lower(${staff.name})`), asc(staff.id))
-    .all()
+    .orderBy(desc(staff.active), asc(sql`lower(${staff.name})`), asc(staff.id)))
     .map((s) => ({ id: s.id, name: s.name, role: s.role, color: s.color, active: s.active, hasPin: s.pinHash !== null, lastLoginAt: s.lastLoginAt, lastActiveAt: s.lastActiveAt }));
 }
 
@@ -48,17 +47,16 @@ export interface StaffCards {
   activeAccounts: number;
 }
 
-export function staffCards(app: AppContext, viewer: Viewer): StaffCards {
+export async function staffCards(app: AppContext, viewer: Viewer): Promise<StaffCards> {
   assertAdmin(viewer);
   const since = new Date(app.now().getTime() - 24 * 3600_000).toISOString();
-  const count = (event: 'login' | 'failed') =>
-    app.db.select({ n: sql<number>`count(*)` }).from(loginLog).where(and(eq(loginLog.event, event), gte(loginLog.at, since))).get()?.n ?? 0;
-  const accounts = app.db
-    .select({ n: sql<number>`count(*)`, active: sql<number>`coalesce(sum(${staff.active}), 0)` })
+  const count = async (event: 'login' | 'failed') =>
+    (await app.db.select({ n: sql<number>`count(*)` }).from(loginLog).where(and(eq(loginLog.event, event), gte(loginLog.at, since))))[0]?.n ?? 0;
+  const accounts = (await app.db
+    .select({ n: sql<number>`count(*)`, active: sql<number>`count(*) FILTER (WHERE ${staff.active})` })
     .from(staff)
-    .where(isNull(staff.deletedAt))
-    .get()!;
-  return { logins24h: count('login'), failed24h: count('failed'), accounts: accounts.n, activeAccounts: accounts.active };
+    .where(isNull(staff.deletedAt)))[0]!;
+  return { logins24h: await count('login'), failed24h: await count('failed'), accounts: accounts.n, activeAccounts: accounts.active };
 }
 
 export interface LoginRow {
@@ -71,10 +69,10 @@ export interface LoginRow {
   note: string | null;
 }
 
-export function listLoginLog(app: AppContext, viewer: Viewer, view: LoginLogView): { view: LoginLogView; total: number; rows: LoginRow[] } {
+export async function listLoginLog(app: AppContext, viewer: Viewer, view: LoginLogView): Promise<{ view: LoginLogView; total: number; rows: LoginRow[] }> {
   assertAdmin(viewer);
   const where = loginLogFilter(view);
-  const total = app.db.select({ n: sql<number>`count(*)` }).from(loginLog).where(where).get()?.n ?? 0;
-  const rows = app.db.select().from(loginLog).where(where).orderBy(desc(loginLog.at), desc(loginLog.id)).limit(LOGIN_LOG_LIMIT).all();
+  const total = (await app.db.select({ n: sql<number>`count(*)` }).from(loginLog).where(where))[0]?.n ?? 0;
+  const rows = await app.db.select().from(loginLog).where(where).orderBy(desc(loginLog.at), desc(loginLog.id)).limit(LOGIN_LOG_LIMIT);
   return { view, total, rows: rows.map((r) => ({ id: r.id, at: r.at, event: r.event, username: r.username, device: r.device, ip: r.ip, note: r.note })) };
 }

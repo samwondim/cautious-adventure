@@ -9,7 +9,7 @@ let app: TestApp;
 let admin: Person, cashier: Person, netsi: Person, kitchen: Person;
 
 beforeEach(async () => {
-  app = createTestApp();
+  app = await createTestApp();
   admin = await addAndLogin(app, 'admin', 'admin');
   cashier = await addAndLogin(app, 'cashier', 'cashier');
   netsi = await addAndLogin(app, 'netsi', 'waitress');
@@ -19,13 +19,12 @@ afterEach(() => app.cleanup());
 
 const BOM = '\uFEFF';
 
-function completed(completedAt: string, fields: Partial<typeof orders.$inferInsert> = {}, items: { name?: string; priceCents?: number; quantity?: number }[] = [{}]): number {
-  const id = addOrder(app, { status: 'completed', completedAt, createdAt: completedAt, items });
-  app.db
+async function completed(completedAt: string, fields: Partial<typeof orders.$inferInsert> = {}, items: { name?: string; priceCents?: number; quantity?: number }[] = [{}]): Promise<number> {
+  const id = await addOrder(app, { status: 'completed', completedAt, createdAt: completedAt, items });
+  await app.db
     .update(orders)
     .set({ paymentMethods: 'Cash', paymentMethod1: 'Cash', paymentAmount1Cents: 5000, completedByName: 'cashier', ...fields })
-    .where(eq(orders.id, id))
-    .run();
+    .where(eq(orders.id, id));
   return id;
 }
 
@@ -50,11 +49,11 @@ describe('export_csv', () => {
   });
 
   it('writes one row per completed order with the daily report columns, then each payment', async () => {
-    completed('2026-12-21T08:09:00.000Z', { tableNo: '12', waiterName: 'Netsi', tipCents: 2000, tipWaiter: 'Addisu', grandTotalCents: 47000, paymentMethods: 'CBE: 300 Br + Cash: 170 Br', paymentMethod1: 'CBE', paymentAmount1Cents: 30000, paymentMethod2: 'Cash', paymentAmount2Cents: 17000 }, [
+    await completed('2026-12-21T08:09:00.000Z', { tableNo: '12', waiterName: 'Netsi', tipCents: 2000, tipWaiter: 'Addisu', grandTotalCents: 47000, paymentMethods: 'CBE: 300 Br + Cash: 170 Br', paymentMethod1: 'CBE', paymentAmount1Cents: 30000, paymentMethod2: 'Cash', paymentAmount2Cents: 17000 }, [
       { name: 'Fried Rice', quantity: 2, priceCents: 20000 },
       { name: 'Cola', quantity: 1, priceCents: 5000 },
     ]);
-    completed('2026-12-21T09:00:00.000Z', { tableNo: 'Lomi 8824', waiterName: null, grandTotalCents: 5000 });
+    await completed('2026-12-21T09:00:00.000Z', { tableNo: 'Lomi 8824', waiterName: null, grandTotalCents: 5000 });
     const { text } = await csv('start=2026-12-21&end=2026-12-21');
     expect(lines(text).slice(1)).toEqual([
       '2026-12-21 11:09,12,2x Fried Rice; 1x Cola,CBE: 300 Br + Cash: 170 Br,20,Addisu,Netsi,cashier,470,CBE,300,Cash,170',
@@ -63,23 +62,23 @@ describe('export_csv', () => {
   });
 
   it('includes the orders of the Addis days asked for, and no others', async () => {
-    completed('2026-12-20T20:59:59.000Z', { tableNo: 'before' }); // 23:59:59 on the 20th in Addis
-    completed('2026-12-20T21:00:00.000Z', { tableNo: 'first' }); // 00:00:00 on the 21st
-    completed('2026-12-22T20:59:59.000Z', { tableNo: 'last' }); // 23:59:59 on the 22nd
-    completed('2026-12-22T21:00:00.000Z', { tableNo: 'after' }); // 00:00:00 on the 23rd
+    await completed('2026-12-20T20:59:59.000Z', { tableNo: 'before' }); // 23:59:59 on the 20th in Addis
+    await completed('2026-12-20T21:00:00.000Z', { tableNo: 'first' }); // 00:00:00 on the 21st
+    await completed('2026-12-22T20:59:59.000Z', { tableNo: 'last' }); // 23:59:59 on the 22nd
+    await completed('2026-12-22T21:00:00.000Z', { tableNo: 'after' }); // 00:00:00 on the 23rd
     const { text } = await csv('start=2026-12-21&end=2026-12-22');
     expect(lines(text).slice(1).map((l) => l.split(',')[1])).toEqual(['first', 'last']);
   });
 
   it('leaves out pending and cancelled orders', async () => {
-    completed('2026-12-21T08:00:00.000Z', { tableNo: 'done' });
-    addOrder(app, { table: 'open', status: 'pending' });
-    addOrder(app, { table: 'gone', status: 'cancelled', completedAt: '2026-12-21T08:00:00.000Z' });
+    await completed('2026-12-21T08:00:00.000Z', { tableNo: 'done' });
+    await addOrder(app, { table: 'open', status: 'pending' });
+    await addOrder(app, { table: 'gone', status: 'cancelled', completedAt: '2026-12-21T08:00:00.000Z' });
     expect(lines((await csv('start=2026-12-21&end=2026-12-21')).text).slice(1)).toHaveLength(1);
   });
 
   it('neutralises spreadsheet formulas in every text cell', async () => {
-    completed(
+    await completed(
       '2026-12-21T08:00:00.000Z',
       { tableNo: '=HYPERLINK("http://evil","x")', waiterName: '@SUM(A1)', tipWaiter: '+1', completedByName: '-2+3', paymentMethods: '\tcmd' },
       [{ name: '=1+1' }],
@@ -96,13 +95,13 @@ describe('export_csv', () => {
   });
 
   it('quotes cells with commas, quotes and line breaks', async () => {
-    completed('2026-12-21T08:00:00.000Z', { tableNo: 'A, "B"\nC' });
+    await completed('2026-12-21T08:00:00.000Z', { tableNo: 'A, "B"\nC' });
     const { text } = await csv('start=2026-12-21&end=2026-12-21');
     expect(text).toContain('"A, ""B""\nC"');
   });
 
   it('keeps non-ASCII names intact', async () => {
-    completed('2026-12-21T08:00:00.000Z', { waiterName: 'ነጻነት' }, [{ name: 'ጥብስ' }]);
+    await completed('2026-12-21T08:00:00.000Z', { waiterName: 'ነጻነት' }, [{ name: 'ጥብስ' }]);
     const { text } = await csv('start=2026-12-21&end=2026-12-21');
     expect(text).toContain('1x ጥብስ');
     expect(text).toContain('ነጻነት');

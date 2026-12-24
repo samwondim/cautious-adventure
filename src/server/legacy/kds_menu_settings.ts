@@ -12,7 +12,7 @@ const body = z
 
 export const kds_menu_settings: LegacyEndpoint = {
   async POST(call) {
-    const auth = requireStaff(call, ['admin', 'cashier']);
+    const auth = await requireStaff(call, ['admin', 'cashier']);
     if (!auth.ok) return auth.response;
     const parsed = await parseJson(call, body);
     if (!parsed.ok) return parsed.response;

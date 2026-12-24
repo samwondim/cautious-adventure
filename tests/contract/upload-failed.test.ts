@@ -17,17 +17,17 @@ let app: TestApp;
 let cashier: Person;
 beforeEach(async () => {
   failures.rename = true;
-  app = createTestApp();
+  app = await createTestApp();
   cashier = await addAndLogin(app, 'cashier', 'cashier');
 });
-afterEach(() => {
+afterEach(async () => {
   failures.rename = false;
-  app.cleanup();
+  await app.cleanup();
 });
 
 describe('upload_failed', () => {
   it('is answered when the file cannot be moved into place, and leaves no temporary file or row behind', async () => {
-    const id = addOrder(app);
+    const id = await addOrder(app);
     const form = new FormData();
     form.set('order_id', String(id));
     form.set('method', 'CBE');

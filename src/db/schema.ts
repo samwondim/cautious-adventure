@@ -1,25 +1,28 @@
 /**
- * Origin Restaurant schema (SQLite, Drizzle).
+ * Origin Restaurant schema (PostgreSQL, Drizzle).
  *
  * Conventions (see PORT_PLAN.md section 4):
  * - Money is integer cents in `*_cents` columns.
- * - Datetimes are UTC ISO-8601 strings (`2026-09-10T13:06:13.000Z`).
+ * - Datetimes are UTC ISO-8601 strings (`2026-09-10T13:06:13.000Z`), kept as `text` so they compare and sort as before.
+ * - Every whole number is a `bigint` read back as a JavaScript number (see `src/db/client.ts`).
  * - Table and column names follow the legacy MySQL schema where possible so the
  *   legacy JSON contract maps one-to-one.
  */
 import { sql } from 'drizzle-orm';
-import { index, integer, sqliteTable, text, uniqueIndex } from 'drizzle-orm/sqlite-core';
+import { bigint, boolean, index, pgTable, text, uniqueIndex } from 'drizzle-orm/pg-core';
 
-const bool = (name: string) => integer(name, { mode: 'boolean' });
-const nowUtc = sql`(strftime('%Y-%m-%dT%H:%M:%fZ','now'))`;
+const integer = (name: string) => bigint(name, { mode: 'number' });
+const id = () => integer('id').primaryKey().generatedByDefaultAsIdentity();
+const bool = (name: string) => boolean(name);
+const nowUtc = sql`to_char(now() at time zone 'utc', 'YYYY-MM-DD"T"HH24:MI:SS.MS"Z"')`;
 
 export const STAFF_ROLES = ['admin', 'cashier', 'waitress', 'kitchen'] as const;
 export type StaffRole = (typeof STAFF_ROLES)[number];
 
-export const staff = sqliteTable(
+export const staff = pgTable(
   'staff',
   {
-    id: integer('id').primaryKey({ autoIncrement: true }),
+    id: id(),
     name: text('name').notNull(),
     pinHash: text('pin_hash'),
     role: text('role', { enum: STAFF_ROLES }).notNull(),
@@ -33,7 +36,7 @@ export const staff = sqliteTable(
   (t) => [uniqueIndex('staff_name_unique').on(t.name)],
 );
 
-export const sessions = sqliteTable(
+export const sessions = pgTable(
   'sessions',
   {
     id: text('id').primaryKey(), // SHA-256 of the cookie token, never the token itself
@@ -49,10 +52,10 @@ export const sessions = sqliteTable(
 
 export const LOGIN_EVENTS = ['login', 'logout', 'failed'] as const;
 
-export const loginLog = sqliteTable(
+export const loginLog = pgTable(
   'login_log',
   {
-    id: integer('id').primaryKey({ autoIncrement: true }),
+    id: id(),
     at: text('at').notNull().default(nowUtc),
     event: text('event', { enum: LOGIN_EVENTS }).notNull(),
     staffId: integer('staff_id').references(() => staff.id),
@@ -64,25 +67,25 @@ export const loginLog = sqliteTable(
   (t) => [index('login_log_at_idx').on(t.at)],
 );
 
-export const loginAttempts = sqliteTable(
+export const loginAttempts = pgTable(
   'login_attempts',
   {
-    id: integer('id').primaryKey({ autoIncrement: true }),
+    id: id(),
     key: text('key').notNull(), // `user:<name>` or `ip:<addr>`
     at: text('at').notNull().default(nowUtc),
   },
   (t) => [index('login_attempts_key_at_idx').on(t.key, t.at)],
 );
 
-export const menuCategories = sqliteTable('menu_categories', {
-  id: integer('id').primaryKey({ autoIncrement: true }),
+export const menuCategories = pgTable('menu_categories', {
+  id: id(),
   name: text('name').notNull().unique(),
   sortOrder: integer('sort_order').notNull().default(0),
   sendsToKitchen: bool('sends_to_kitchen').notNull().default(true),
 });
 
-export const menuItems = sqliteTable('menu_items', {
-  id: integer('id').primaryKey({ autoIncrement: true }),
+export const menuItems = pgTable('menu_items', {
+  id: id(),
   name: text('name').notNull(),
   priceCents: integer('price_cents').notNull(),
   category: text('category').notNull(), // matches menu_categories.name
@@ -101,10 +104,10 @@ export const menuItems = sqliteTable('menu_items', {
 export const ORDER_STATUSES = ['pending', 'completed', 'cancelled'] as const;
 export type OrderStatus = (typeof ORDER_STATUSES)[number];
 
-export const orders = sqliteTable(
+export const orders = pgTable(
   'orders',
   {
-    id: integer('id').primaryKey({ autoIncrement: true }),
+    id: id(),
     tableNo: text('table_no').notNull(),
     status: text('status', { enum: ORDER_STATUSES }).notNull(),
     source: text('source').notNull().default('manual'),
@@ -140,10 +143,10 @@ export const orders = sqliteTable(
 
 export const KDS_STATUSES = ['pending', 'ready', 'none'] as const;
 
-export const orderItems = sqliteTable(
+export const orderItems = pgTable(
   'order_items',
   {
-    id: integer('id').primaryKey({ autoIncrement: true }),
+    id: id(),
     orderId: integer('order_id').notNull().references(() => orders.id),
     menuItemId: integer('menu_item_id').references(() => menuItems.id), // null for custom items
     itemName: text('item_name').notNull(),
@@ -160,10 +163,10 @@ export const orderItems = sqliteTable(
 export const ORDER_EVENT_KINDS = ['item_removed', 'qty_reduced', 'order_rejected'] as const;
 
 /** Removed items and rejected orders, for the "Removed Items" and "Rejected" report sections. */
-export const orderEvents = sqliteTable(
+export const orderEvents = pgTable(
   'order_events',
   {
-    id: integer('id').primaryKey({ autoIncrement: true }),
+    id: id(),
     orderId: integer('order_id').notNull().references(() => orders.id),
     orderItemId: integer('order_item_id'),
     kind: text('kind', { enum: ORDER_EVENT_KINDS }).notNull(),
@@ -178,10 +181,10 @@ export const orderEvents = sqliteTable(
 );
 
 /** Kitchen timing history. Deliberately no foreign keys: legacy rows point at deleted orders and items. */
-export const kdsLog = sqliteTable(
+export const kdsLog = pgTable(
   'kds_log',
   {
-    id: integer('id').primaryKey({ autoIncrement: true }),
+    id: id(),
     orderId: integer('order_id').notNull(),
     orderItemId: integer('order_item_id').notNull(),
     menuItemId: integer('menu_item_id').notNull(),
@@ -196,10 +199,10 @@ export const kdsLog = sqliteTable(
   (t) => [index('kds_log_ready_at_idx').on(t.readyAt)],
 );
 
-export const paymentReceipts = sqliteTable(
+export const paymentReceipts = pgTable(
   'payment_receipts',
   {
-    id: integer('id').primaryKey({ autoIncrement: true }),
+    id: id(),
     orderId: integer('order_id').notNull().references(() => orders.id),
     method: text('method').notNull(),
     imagePath: text('image_path').notNull().unique(),
@@ -236,23 +239,23 @@ export const paymentReceipts = sqliteTable(
   (t) => [index('payment_receipts_order_idx').on(t.orderId)],
 );
 
-export const requests = sqliteTable('requests', {
-  id: integer('id').primaryKey({ autoIncrement: true }),
+export const requests = pgTable('requests', {
+  id: id(),
   type: text('type').notNull(),
   tableNo: text('table_no').notNull(),
   createdAt: text('created_at').notNull().default(nowUtc),
   clearedAt: text('cleared_at'),
 });
 
-export const settings = sqliteTable('settings', {
+export const settings = pgTable('settings', {
   key: text('setting_key').primaryKey(),
   value: text('setting_value').notNull(),
 });
 
 export const BACKUP_KINDS = ['snapshot', 'autolog'] as const;
 
-export const backups = sqliteTable('backups', {
-  id: integer('id').primaryKey({ autoIncrement: true }),
+export const backups = pgTable('backups', {
+  id: id(),
   kind: text('kind', { enum: BACKUP_KINDS }).notNull(),
   file: text('file').notNull(),
   sizeBytes: integer('size_bytes').notNull(),

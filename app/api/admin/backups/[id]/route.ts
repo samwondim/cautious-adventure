@@ -14,8 +14,8 @@ const params = z.object({ id: z.coerce.number().int().positive() });
  * and path come from that row, never from the request.
  */
 export async function GET(req: Request, context: { params: Promise<{ id: string }> }): Promise<Response> {
-  const app = getAppContext();
-  const auth = requireStaff({ app, req, endpoint: 'backup_file' }, ['admin']);
+  const app = await getAppContext();
+  const auth = await requireStaff({ app, req, endpoint: 'backup_file' }, ['admin']);
   if (!auth.ok) return auth.response;
   const parsed = params.safeParse(await context.params);
   if (!parsed.success) return jsonError('not_found');

@@ -9,9 +9,9 @@ import { addCompletedOrder, addOrder, setSetting } from '../helpers/seed';
 
 let app: TestApp;
 let admin: { id: number; role: 'admin' };
-beforeEach(() => {
-  app = createTestApp();
-  admin = { id: app.addStaff({ name: 'Boss', role: 'admin' }), role: 'admin' };
+beforeEach(async () => {
+  app = await createTestApp();
+  admin = { id: await app.addStaff({ name: 'Boss', role: 'admin' }), role: 'admin' };
 });
 afterEach(() => app.cleanup());
 
@@ -52,53 +52,53 @@ describe('ranges', () => {
 });
 
 describe('totals', () => {
-  it('count completed orders by the Addis day of completion, with the midnight edges', () => {
-    addCompletedOrder(app, { completedAt: '2026-12-09T20:59:59.999Z', pay: [['Cash', 10000]] }); // 23:59:59 on the 9th
-    addCompletedOrder(app, { completedAt: '2026-12-09T21:00:00.000Z', pay: [['Cash', 20000]] }); // 00:00 on the 10th
-    addCompletedOrder(app, { completedAt: '2026-12-10T20:59:59.999Z', pay: [['Cash', 30000]] }); // 23:59 on the 10th
-    addCompletedOrder(app, { completedAt: '2026-12-10T21:00:00.000Z', pay: [['Cash', 40000]] }); // 00:00 on the 11th
-    const r = dailyReport(app, admin, day('2026-12-10'));
+  it('count completed orders by the Addis day of completion, with the midnight edges', async () => {
+    await addCompletedOrder(app, { completedAt: '2026-12-09T20:59:59.999Z', pay: [['Cash', 10000]] }); // 23:59:59 on the 9th
+    await addCompletedOrder(app, { completedAt: '2026-12-09T21:00:00.000Z', pay: [['Cash', 20000]] }); // 00:00 on the 10th
+    await addCompletedOrder(app, { completedAt: '2026-12-10T20:59:59.999Z', pay: [['Cash', 30000]] }); // 23:59 on the 10th
+    await addCompletedOrder(app, { completedAt: '2026-12-10T21:00:00.000Z', pay: [['Cash', 40000]] }); // 00:00 on the 11th
+    const r = await dailyReport(app, admin, day('2026-12-10'));
     expect(r.totals).toMatchObject({ orders: 2, grandTotalCents: 50000, itemsTotalCents: 50000, tipCents: 0 });
-    expect(dailyReport(app, admin, day('2026-12-09')).totals.grandTotalCents).toBe(10000);
-    expect(dailyReport(app, admin, day('2026-12-11')).totals.grandTotalCents).toBe(40000);
+    expect((await dailyReport(app, admin, day('2026-12-09'))).totals.grandTotalCents).toBe(10000);
+    expect((await dailyReport(app, admin, day('2026-12-11'))).totals.grandTotalCents).toBe(40000);
   });
 
-  it('add tips to the grand total but not to the items total, and sum items sold', () => {
-    addCompletedOrder(app, { completedAt: NOON, pay: [['Cash', 12000]], tipCents: 2000, tipTo: 'Abel', items: [{ name: 'Burger', priceCents: 5000, quantity: 2 }] });
-    addCompletedOrder(app, { completedAt: NOON, pay: [['CBE', 3000]], items: [{ name: 'Tea', priceCents: 1000, quantity: 3 }] });
-    const r = dailyReport(app, admin, day('2026-12-10'));
+  it('add tips to the grand total but not to the items total, and sum items sold', async () => {
+    await addCompletedOrder(app, { completedAt: NOON, pay: [['Cash', 12000]], tipCents: 2000, tipTo: 'Abel', items: [{ name: 'Burger', priceCents: 5000, quantity: 2 }] });
+    await addCompletedOrder(app, { completedAt: NOON, pay: [['CBE', 3000]], items: [{ name: 'Tea', priceCents: 1000, quantity: 3 }] });
+    const r = await dailyReport(app, admin, day('2026-12-10'));
     expect(r.totals).toEqual({ orders: 2, itemsSold: 5, itemsTotalCents: 13000, tipCents: 2000, grandTotalCents: 15000 });
   });
 
-  it('are zero for an empty range', () => {
-    const r = dailyReport(app, admin, day('2026-12-10'));
+  it('are zero for an empty range', async () => {
+    const r = await dailyReport(app, admin, day('2026-12-10'));
     expect(r.totals).toEqual({ orders: 0, itemsSold: 0, itemsTotalCents: 0, tipCents: 0, grandTotalCents: 0 });
     expect(r.byMethod).toEqual([]);
     expect(r.completed).toMatchObject({ matchCount: 0, first: 0, last: 0, rows: [], page: 1, pageCount: 1 });
   });
 
-  it('leave out pending and cancelled orders', () => {
-    addOrder(app, { status: 'pending' });
-    addCompletedOrder(app, { completedAt: NOON, pay: [['Cash', 1000]] });
-    const cancelled = addOrder(app, { status: 'completed', completedAt: NOON });
-    app.db.update(orders).set({ status: 'cancelled' }).where(eq(orders.id, cancelled)).run();
-    expect(dailyReport(app, admin, day('2026-12-10')).totals.orders).toBe(1);
+  it('leave out pending and cancelled orders', async () => {
+    await addOrder(app, { status: 'pending' });
+    await addCompletedOrder(app, { completedAt: NOON, pay: [['Cash', 1000]] });
+    const cancelled = await addOrder(app, { status: 'completed', completedAt: NOON });
+    await app.db.update(orders).set({ status: 'cancelled' }).where(eq(orders.id, cancelled));
+    expect((await dailyReport(app, admin, day('2026-12-10'))).totals.orders).toBe(1);
   });
 
-  it('compare with the previous period of the same length', () => {
-    addCompletedOrder(app, { completedAt: '2026-12-09T09:00:00.000Z', pay: [['Cash', 10000]] });
-    addCompletedOrder(app, { completedAt: NOON, pay: [['Cash', 15000]] });
-    const r = dailyReport(app, admin, day('2026-12-10'));
+  it('compare with the previous period of the same length', async () => {
+    await addCompletedOrder(app, { completedAt: '2026-12-09T09:00:00.000Z', pay: [['Cash', 10000]] });
+    await addCompletedOrder(app, { completedAt: NOON, pay: [['Cash', 15000]] });
+    const r = await dailyReport(app, admin, day('2026-12-10'));
     expect(r.previous.range.start).toBe('2026-12-09');
     expect(r.previous.totals.grandTotalCents).toBe(10000);
   });
 });
 
 describe('payments', () => {
-  it('count each method of a split payment with its own amount', () => {
-    addCompletedOrder(app, { completedAt: NOON, pay: [['Cash', 5000], ['CBE', 46000]], tipCents: 2000 });
-    addCompletedOrder(app, { completedAt: NOON, pay: [['Cash', 7000]] });
-    const r = dailyReport(app, admin, day('2026-12-10'));
+  it('count each method of a split payment with its own amount', async () => {
+    await addCompletedOrder(app, { completedAt: NOON, pay: [['Cash', 5000], ['CBE', 46000]], tipCents: 2000 });
+    await addCompletedOrder(app, { completedAt: NOON, pay: [['Cash', 7000]] });
+    const r = await dailyReport(app, admin, day('2026-12-10'));
     expect(r.byMethod).toEqual([
       { method: 'CBE', cents: 46000, orders: 1 },
       { method: 'Cash', cents: 12000, orders: 2 },
@@ -106,33 +106,33 @@ describe('payments', () => {
     expect(r.byMethod.reduce((a, m) => a + m.cents, 0)).toBe(r.totals.grandTotalCents);
   });
 
-  it('filter the completed orders by method: the count and the amount paid with it, not the order totals', () => {
-    addCompletedOrder(app, { completedAt: NOON, pay: [['Cash', 5000], ['CBE', 46000]] });
-    addCompletedOrder(app, { completedAt: NOON, pay: [['CBE', 1000]] });
-    addCompletedOrder(app, { completedAt: NOON, pay: [['Telebirr', 2000]] });
-    const cbe = dailyReport(app, admin, day('2026-12-10'), { method: 'CBE' });
+  it('filter the completed orders by method: the count and the amount paid with it, not the order totals', async () => {
+    await addCompletedOrder(app, { completedAt: NOON, pay: [['Cash', 5000], ['CBE', 46000]] });
+    await addCompletedOrder(app, { completedAt: NOON, pay: [['CBE', 1000]] });
+    await addCompletedOrder(app, { completedAt: NOON, pay: [['Telebirr', 2000]] });
+    const cbe = await dailyReport(app, admin, day('2026-12-10'), { method: 'CBE' });
     expect(cbe.completed).toMatchObject({ method: 'CBE', matchCount: 2, matchCents: 47000 });
     expect(cbe.completed.rows).toHaveLength(2);
-    const cash = dailyReport(app, admin, day('2026-12-10'), { method: 'Cash' });
+    const cash = await dailyReport(app, admin, day('2026-12-10'), { method: 'Cash' });
     expect(cash.completed).toMatchObject({ matchCount: 1, matchCents: 5000 });
     expect(cash.completed.rows[0]!.pay).toEqual({ Cash: 5000, CBE: 46000 });
-    expect(dailyReport(app, admin, day('2026-12-10'), { method: 'Hiyaw' }).completed).toMatchObject({ matchCount: 0, matchCents: 0, rows: [] });
+    expect((await dailyReport(app, admin, day('2026-12-10'), { method: 'Hiyaw' })).completed).toMatchObject({ matchCount: 0, matchCents: 0, rows: [] });
   });
 
-  it('offer the configured methods first, then any other method seen', () => {
-    addCompletedOrder(app, { completedAt: NOON, pay: [['Old Bank', 1000]] });
-    const r = dailyReport(app, admin, day('2026-12-10'));
+  it('offer the configured methods first, then any other method seen', async () => {
+    await addCompletedOrder(app, { completedAt: NOON, pay: [['Old Bank', 1000]] });
+    const r = await dailyReport(app, admin, day('2026-12-10'));
     expect(r.methods).toEqual(['Cash', 'Telebirr', 'CBE', 'Hiyaw', 'Old Bank']);
-    setSetting(app, 'payment_methods', JSON.stringify([{ name: 'Cash', needs_receipt: false }]));
-    expect(dailyReport(app, admin, day('2026-12-10')).methods).toEqual(['Cash', 'Old Bank']);
+    await setSetting(app, 'payment_methods', JSON.stringify([{ name: 'Cash', needs_receipt: false }]));
+    expect((await dailyReport(app, admin, day('2026-12-10'))).methods).toEqual(['Cash', 'Old Bank']);
   });
 
-  it('total the tips by the person who got them, with a name for tips nobody named', () => {
-    addCompletedOrder(app, { completedAt: NOON, pay: [['Cash', 11000]], tipCents: 1000, tipTo: 'Abel' });
-    addCompletedOrder(app, { completedAt: NOON, pay: [['Cash', 12000]], tipCents: 2000, tipTo: 'Abel' });
-    addCompletedOrder(app, { completedAt: NOON, pay: [['Cash', 10500]], tipCents: 500, tipTo: null });
-    addCompletedOrder(app, { completedAt: NOON, pay: [['Cash', 9000]] });
-    expect(dailyReport(app, admin, day('2026-12-10')).tipsByStaff).toEqual([
+  it('total the tips by the person who got them, with a name for tips nobody named', async () => {
+    await addCompletedOrder(app, { completedAt: NOON, pay: [['Cash', 11000]], tipCents: 1000, tipTo: 'Abel' });
+    await addCompletedOrder(app, { completedAt: NOON, pay: [['Cash', 12000]], tipCents: 2000, tipTo: 'Abel' });
+    await addCompletedOrder(app, { completedAt: NOON, pay: [['Cash', 10500]], tipCents: 500, tipTo: null });
+    await addCompletedOrder(app, { completedAt: NOON, pay: [['Cash', 9000]] });
+    expect((await dailyReport(app, admin, day('2026-12-10'))).tipsByStaff).toEqual([
       { name: 'Abel', cents: 3000, orders: 2 },
       { name: '(no name)', cents: 500, orders: 1 },
     ]);
@@ -140,81 +140,81 @@ describe('payments', () => {
 });
 
 describe('items served and the order list', () => {
-  it('group items by name with quantity and revenue, most sold first, keeping items that left the menu', () => {
-    addCompletedOrder(app, { completedAt: NOON, pay: [['Cash', 17000]], items: [{ name: 'Burger', priceCents: 5000, quantity: 3 }, { name: 'Old Special', priceCents: 2000, quantity: 1 }] });
-    addCompletedOrder(app, { completedAt: NOON, pay: [['Cash', 5000]], items: [{ name: 'Burger', priceCents: 5000, quantity: 1 }] });
-    expect(dailyReport(app, admin, day('2026-12-10')).itemsServed).toEqual([
+  it('group items by name with quantity and revenue, most sold first, keeping items that left the menu', async () => {
+    await addCompletedOrder(app, { completedAt: NOON, pay: [['Cash', 17000]], items: [{ name: 'Burger', priceCents: 5000, quantity: 3 }, { name: 'Old Special', priceCents: 2000, quantity: 1 }] });
+    await addCompletedOrder(app, { completedAt: NOON, pay: [['Cash', 5000]], items: [{ name: 'Burger', priceCents: 5000, quantity: 1 }] });
+    expect((await dailyReport(app, admin, day('2026-12-10'))).itemsServed).toEqual([
       { name: 'Burger', quantity: 4, revenueCents: 20000 },
       { name: 'Old Special', quantity: 1, revenueCents: 2000 },
     ]);
   });
 
-  it('list the newest order first with its items, staff and payment', () => {
-    const staffId = app.addStaff({ name: 'Netsi', role: 'cashier' });
-    app.db.update(staff).set({ color: '#3498db' }).where(eq(staff.id, staffId)).run();
-    addCompletedOrder(app, { table: '7', completedAt: '2026-12-10T08:00:00.000Z', pay: [['Cash', 5000]], waiterName: 'Sara', staffId, staffName: 'Netsi', items: [{ name: 'Burger', priceCents: 5000, quantity: 1 }] });
-    addCompletedOrder(app, { table: '9', completedAt: '2026-12-10T10:00:00.000Z', pay: [['CBE', 3000]] });
-    const rows = dailyReport(app, admin, day('2026-12-10')).completed.rows;
+  it('list the newest order first with its items, staff and payment', async () => {
+    const staffId = await app.addStaff({ name: 'Netsi', role: 'cashier' });
+    await app.db.update(staff).set({ color: '#3498db' }).where(eq(staff.id, staffId));
+    await addCompletedOrder(app, { table: '7', completedAt: '2026-12-10T08:00:00.000Z', pay: [['Cash', 5000]], waiterName: 'Sara', staffId, staffName: 'Netsi', items: [{ name: 'Burger', priceCents: 5000, quantity: 1 }] });
+    await addCompletedOrder(app, { table: '9', completedAt: '2026-12-10T10:00:00.000Z', pay: [['CBE', 3000]] });
+    const rows = (await dailyReport(app, admin, day('2026-12-10'))).completed.rows;
     expect(rows.map((r) => r.table)).toEqual(['9', '7']);
     expect(rows[1]).toMatchObject({ waiter: 'Sara', staff: 'Netsi', staffColor: '#3498db', items: ['1x Burger'], totalCents: 5000 });
   });
 
-  it('page through a long list while the totals cover the whole range', () => {
-    for (let i = 0; i < COMPLETED_PAGE_SIZE + 5; i++) addCompletedOrder(app, { completedAt: `2026-12-10T09:${String(i % 60).padStart(2, '0')}:00.000Z`, pay: [['Cash', 100]] });
-    const first = dailyReport(app, admin, day('2026-12-10'));
+  it('page through a long list while the totals cover the whole range', async () => {
+    for (let i = 0; i < COMPLETED_PAGE_SIZE + 5; i++) await addCompletedOrder(app, { completedAt: `2026-12-10T09:${String(i % 60).padStart(2, '0')}:00.000Z`, pay: [['Cash', 100]] });
+    const first = await dailyReport(app, admin, day('2026-12-10'));
     expect(first.completed).toMatchObject({ page: 1, pageCount: 2, first: 1, last: COMPLETED_PAGE_SIZE, matchCount: COMPLETED_PAGE_SIZE + 5 });
     expect(first.completed.rows).toHaveLength(COMPLETED_PAGE_SIZE);
-    const second = dailyReport(app, admin, day('2026-12-10'), { page: 2 });
+    const second = await dailyReport(app, admin, day('2026-12-10'), { page: 2 });
     expect(second.completed).toMatchObject({ page: 2, first: COMPLETED_PAGE_SIZE + 1, last: COMPLETED_PAGE_SIZE + 5 });
     expect(second.completed.rows).toHaveLength(5);
     expect(second.totals.orders).toBe(COMPLETED_PAGE_SIZE + 5);
-    expect(dailyReport(app, admin, day('2026-12-10'), { page: 99 }).completed.page).toBe(2);
-    expect(dailyReport(app, admin, day('2026-12-10'), { page: -3 }).completed.page).toBe(1);
+    expect((await dailyReport(app, admin, day('2026-12-10'), { page: 99 })).completed.page).toBe(2);
+    expect((await dailyReport(app, admin, day('2026-12-10'), { page: -3 })).completed.page).toBe(1);
   });
 });
 
 describe('rejected, cancelled and removed', () => {
-  it('place a cancelled order on the day of cancelled_at, or of created_at when there is none', () => {
-    const a = addOrder(app, { status: 'cancelled', createdAt: '2026-12-09T09:00:00.000Z', items: [{ name: 'Burger', priceCents: 5000, quantity: 2 }] });
-    app.db.update(orders).set({ cancelledAt: '2026-12-10T09:00:00.000Z' }).where(eq(orders.id, a)).run();
-    addOrder(app, { status: 'cancelled', createdAt: '2026-12-10T10:00:00.000Z', items: [{ name: 'Tea', priceCents: 1000, quantity: 1 }] }); // imported: no cancelled_at
-    const r = dailyReport(app, admin, day('2026-12-10'));
+  it('place a cancelled order on the day of cancelled_at, or of created_at when there is none', async () => {
+    const a = await addOrder(app, { status: 'cancelled', createdAt: '2026-12-09T09:00:00.000Z', items: [{ name: 'Burger', priceCents: 5000, quantity: 2 }] });
+    await app.db.update(orders).set({ cancelledAt: '2026-12-10T09:00:00.000Z' }).where(eq(orders.id, a));
+    await addOrder(app, { status: 'cancelled', createdAt: '2026-12-10T10:00:00.000Z', items: [{ name: 'Tea', priceCents: 1000, quantity: 1 }] }); // imported: no cancelled_at
+    const r = await dailyReport(app, admin, day('2026-12-10'));
     expect(r.cancelled.count).toBe(2);
     expect(r.cancelled.valueCents).toBe(11000);
     expect(r.cancelled.rows.map((x) => x.items)).toEqual([['1x Tea'], ['2x Burger']]);
-    expect(dailyReport(app, admin, day('2026-12-09')).cancelled.count).toBe(0);
+    expect((await dailyReport(app, admin, day('2026-12-09'))).cancelled.count).toBe(0);
     expect(r.totals.orders).toBe(0);
   });
 
-  it('list removed items and reduced quantities of the range with who did it', () => {
-    const order = addOrder(app, { table: '12' });
-    app.db.insert(orderEvents).values({ orderId: order, kind: 'item_removed', itemName: 'Burger', quantity: 1, valueCents: 5000, reason: null, staffId: admin.id, at: '2026-12-10T09:00:00.000Z' }).run();
-    app.db.insert(orderEvents).values({ orderId: order, kind: 'qty_reduced', itemName: 'Tea', quantity: 2, valueCents: 2000, staffId: admin.id, at: '2026-12-10T10:00:00.000Z' }).run();
-    app.db.insert(orderEvents).values({ orderId: order, kind: 'order_rejected', valueCents: 9999, staffId: admin.id, at: '2026-12-10T10:00:00.000Z' }).run();
-    app.db.insert(orderEvents).values({ orderId: order, kind: 'item_removed', itemName: 'Later', quantity: 1, valueCents: 100, at: '2026-12-11T10:00:00.000Z' }).run();
-    const r = dailyReport(app, admin, day('2026-12-10'));
+  it('list removed items and reduced quantities of the range with who did it', async () => {
+    const order = await addOrder(app, { table: '12' });
+    await app.db.insert(orderEvents).values({ orderId: order, kind: 'item_removed', itemName: 'Burger', quantity: 1, valueCents: 5000, reason: null, staffId: admin.id, at: '2026-12-10T09:00:00.000Z' });
+    await app.db.insert(orderEvents).values({ orderId: order, kind: 'qty_reduced', itemName: 'Tea', quantity: 2, valueCents: 2000, staffId: admin.id, at: '2026-12-10T10:00:00.000Z' });
+    await app.db.insert(orderEvents).values({ orderId: order, kind: 'order_rejected', valueCents: 9999, staffId: admin.id, at: '2026-12-10T10:00:00.000Z' });
+    await app.db.insert(orderEvents).values({ orderId: order, kind: 'item_removed', itemName: 'Later', quantity: 1, valueCents: 100, at: '2026-12-11T10:00:00.000Z' });
+    const r = await dailyReport(app, admin, day('2026-12-10'));
     expect(r.removed).toMatchObject({ count: 2, valueCents: 7000 });
     expect(r.removed.rows.map((x) => [x.item, x.table, x.staff])).toEqual([['Tea', '12', 'Boss'], ['Burger', '12', 'Boss']]);
   });
 });
 
 describe('access', () => {
-  it('is for admin and cashier only', () => {
+  it('is for admin and cashier only', async () => {
     for (const role of ['waitress', 'kitchen'] as const) {
-      expect(() => dailyReport(app, { id: 99, role }, day('2026-12-10'))).toThrow(expect.objectContaining({ code: 'not_allowed' }));
+      await expect(dailyReport(app, { id: 99, role }, day('2026-12-10'))).rejects.toThrow(expect.objectContaining({ code: 'not_allowed' }));
     }
-    expect(() => dailyReport(app, { id: 99, role: 'cashier' }, day('2026-12-10'))).not.toThrow();
+    await expect(dailyReport(app, { id: 99, role: 'cashier' }, day('2026-12-10'))).resolves.not.toThrow();
   });
 });
 
 describe('the report and the CSV export agree', () => {
-  it('give the same count and totals for a range', () => {
-    addCompletedOrder(app, { completedAt: '2026-12-09T20:59:00.000Z', pay: [['Cash', 1000]] });
-    addCompletedOrder(app, { completedAt: NOON, pay: [['Cash', 5000], ['CBE', 46000]], tipCents: 2000 });
-    addCompletedOrder(app, { completedAt: '2026-12-10T21:00:00.000Z', pay: [['Telebirr', 700]] });
+  it('give the same count and totals for a range', async () => {
+    await addCompletedOrder(app, { completedAt: '2026-12-09T20:59:00.000Z', pay: [['Cash', 1000]] });
+    await addCompletedOrder(app, { completedAt: NOON, pay: [['Cash', 5000], ['CBE', 46000]], tipCents: 2000 });
+    await addCompletedOrder(app, { completedAt: '2026-12-10T21:00:00.000Z', pay: [['Telebirr', 700]] });
     const range = parseDayRange('2026-12-10', '2026-12-10');
-    const report = dailyReport(app, admin, range);
-    const lines = exportOrdersCsv(app, '2026-12-10', '2026-12-10').body.trim().split('\r\n');
+    const report = await dailyReport(app, admin, range);
+    const lines = (await exportOrdersCsv(app, '2026-12-10', '2026-12-10')).body.trim().split('\r\n');
     expect(lines.length - 1).toBe(report.totals.orders);
     expect(report.totals.grandTotalCents).toBe(51000);
     // Seeded text holds no commas, so a plain split is enough here (the real-data test parses quotes).

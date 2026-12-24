@@ -53,11 +53,10 @@ export function getDummyHash(): Promise<string> {
 
 /** The staff member (active, not deleted) who already uses this PIN, or null. Compares against every hash. */
 export async function findPinOwner(db: Db, pin: string, excludeStaffId?: number): Promise<number | null> {
-  const rows = db
+  const rows = await db
     .select({ id: staff.id, pinHash: staff.pinHash })
     .from(staff)
-    .where(and(eq(staff.active, true), isNull(staff.deletedAt), isNotNull(staff.pinHash)))
-    .all();
+    .where(and(eq(staff.active, true), isNull(staff.deletedAt), isNotNull(staff.pinHash)));
   for (const row of rows) {
     if (row.id === excludeStaffId || !row.pinHash) continue;
     if (await verifyPin(pin, row.pinHash)) return row.id;

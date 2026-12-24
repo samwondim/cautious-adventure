@@ -29,12 +29,11 @@ export type ReceiptImage =
  * A waitress may open receipts of her own orders only.
  */
 export async function openReceiptImage(app: AppContext, viewer: Viewer, receiptId: number): Promise<ReceiptImage> {
-  const row = app.db
+  const row = (await app.db
     .select({ imagePath: paymentReceipts.imagePath, waiterId: orders.waiterId })
     .from(paymentReceipts)
     .innerJoin(orders, eq(orders.id, paymentReceipts.orderId))
-    .where(eq(paymentReceipts.id, receiptId))
-    .get();
+    .where(eq(paymentReceipts.id, receiptId)))[0];
   if (!row) return { ok: false, error: 'not_found' };
   if (viewer.role === 'waitress' && row.waiterId !== viewer.id) return { ok: false, error: 'not_allowed' };
 

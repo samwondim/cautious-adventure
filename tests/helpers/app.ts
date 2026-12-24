@@ -2,9 +2,10 @@ import bcrypt from 'bcryptjs';
 import { mkdtempSync, rmSync } from 'node:fs';
 import { tmpdir } from 'node:os';
 import path from 'node:path';
-import { migrateDb, openDb, type Db } from '../../src/db/client';
+import type { Db } from '../../src/db/client';
 import { settings, staff, type StaffRole } from '../../src/db/schema';
 import { configFromEnv, setAppContext, type AppConfig, type AppContext } from '../../src/server/context';
+import { createTestSchema } from './database';
 import { POST as legacyPost, GET as legacyGet } from '../../app/api/legacy/[name]/route';
 
 export const ORIGIN = 'http://localhost:3000';
@@ -14,15 +15,15 @@ export interface TestApp extends AppContext {
   clock: { current: Date };
   advance(seconds: number): void;
   /** Insert a staff member; the PIN is hashed with bcrypt cost 4. */
-  addStaff(input: { name: string; pin?: string | null; role?: StaffRole; active?: boolean; deleted?: boolean; hash?: string }): number;
-  cleanup(): void;
+  addStaff(input: { name: string; pin?: string | null; role?: StaffRole; active?: boolean; deleted?: boolean; hash?: string }): Promise<number>;
+  cleanup(): Promise<void>;
 }
 
-export function createTestApp(config: Partial<AppConfig> = {}): TestApp {
+export async function createTestApp(config: Partial<AppConfig> = {}): Promise<TestApp> {
   const dir = mkdtempSync(path.join(tmpdir(), 'origin-auth-'));
-  const db: Db = openDb(path.join(dir, 'test.db'));
-  migrateDb(db);
-  db.insert(settings).values({ key: 'session_limit_seconds', value: '300' }).run();
+  const schema = await createTestSchema();
+  const db: Db = schema.db;
+  await db.insert(settings).values({ key: 'session_limit_seconds', value: '300' });
   const clock = { current: new Date(T0) };
   const app: TestApp = {
     db,
@@ -33,8 +34,8 @@ export function createTestApp(config: Partial<AppConfig> = {}): TestApp {
     advance(seconds) {
       clock.current = new Date(clock.current.getTime() + seconds * 1000);
     },
-    addStaff({ name, pin = '1234', role = 'cashier', active = true, deleted = false, hash }) {
-      return db
+    async addStaff({ name, pin = '1234', role = 'cashier', active = true, deleted = false, hash }) {
+      const [row] = await db
         .insert(staff)
         .values({
           name,
@@ -43,12 +44,12 @@ export function createTestApp(config: Partial<AppConfig> = {}): TestApp {
           pinHash: hash ?? (pin === null ? null : bcrypt.hashSync(pin, 4)),
           deletedAt: deleted ? T0.toISOString() : null,
         })
-        .returning({ id: staff.id })
-        .get().id;
+        .returning({ id: staff.id });
+      return row!.id;
     },
-    cleanup() {
+    async cleanup() {
       setAppContext(null);
-      db.$client.close();
+      await schema.drop();
       rmSync(dir, { recursive: true, force: true });
     },
   };

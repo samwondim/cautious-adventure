@@ -16,7 +16,7 @@ import { authenticateToken, SESSION_COOKIE, type SessionStaff } from './sessions
 /** The signed-in staff member, or null. Looked up once per request. */
 export const getSessionStaff = cache(async (): Promise<SessionStaff | null> => {
   const token = (await cookies()).get(SESSION_COOKIE)?.value;
-  return authenticateToken(await pageAppContext(), token)?.staff ?? null;
+  return (await authenticateToken(await pageAppContext(), token))?.staff ?? null;
 });
 
 export type PageAccess = { ok: true; staff: SessionStaff } | { ok: false; staff: SessionStaff };

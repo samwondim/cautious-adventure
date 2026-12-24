@@ -5,6 +5,7 @@
  *  - a 60 second cooldown per table (`request_cooldown`);
  *  - a per-address limit through the same attempt counter the logins use (`too_many_requests`), when the address is known.
  */
+import { writeTransaction } from '../../db/client';
 import { and, desc, eq, isNull } from 'drizzle-orm';
 import { requests } from '../../db/schema';
 import { beginAttempt } from '../auth/lockout';
@@ -18,29 +19,28 @@ export const GUEST_COOLDOWN_SECONDS = 60;
 /** Requests one address may make in the lockout window (15 minutes), across all tables. */
 export const GUEST_IP_LIMIT = 10;
 
-export function createGuestRequest(app: AppContext, input: { table: string; kind: GuestRequestKind; ip: string | null }): { id: number } {
+export async function createGuestRequest(app: AppContext, input: { table: string; kind: GuestRequestKind; ip: string | null }): Promise<{ id: number }> {
   const type = GUEST_REQUEST_TYPES[input.kind];
   const now = app.now();
 
   if (input.ip) {
-    const gate = beginAttempt(app.db, [{ key: `guest:${input.ip}`, limit: GUEST_IP_LIMIT }], now);
+    const gate = await beginAttempt(app.db, [{ key: `guest:${input.ip}`, limit: GUEST_IP_LIMIT }], now);
     if (gate.locked) throw new DomainError('too_many_requests', { retry_after_seconds: gate.retryAfterSeconds });
   }
 
-  return app.db.transaction((tx) => {
-    const open = tx
+  return await writeTransaction(app.db, async (tx) => {
+    const open = (await tx
       .select({ id: requests.id })
       .from(requests)
-      .where(and(eq(requests.tableNo, input.table), eq(requests.type, type), isNull(requests.clearedAt)))
-      .get();
+      .where(and(eq(requests.tableNo, input.table), eq(requests.type, type), isNull(requests.clearedAt))))[0];
     if (open) throw new DomainError('request_already_open');
 
-    const last = tx.select({ at: requests.createdAt }).from(requests).where(eq(requests.tableNo, input.table)).orderBy(desc(requests.createdAt), desc(requests.id)).limit(1).get();
+    const last = (await tx.select({ at: requests.createdAt }).from(requests).where(eq(requests.tableNo, input.table)).orderBy(desc(requests.createdAt), desc(requests.id)).limit(1))[0];
     if (last) {
       const wait = GUEST_COOLDOWN_SECONDS - Math.floor((now.getTime() - Date.parse(last.at)) / 1000);
       if (wait > 0) throw new DomainError('request_cooldown', { retry_after_seconds: wait });
     }
-    return tx.insert(requests).values({ type, tableNo: input.table, createdAt: now.toISOString() }).returning({ id: requests.id }).get();
+    return (await tx.insert(requests).values({ type, tableNo: input.table, createdAt: now.toISOString() }).returning({ id: requests.id }))[0]!;
   });
 }
 

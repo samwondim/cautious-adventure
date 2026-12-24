@@ -1,4 +1,5 @@
 /** Kitchen writes: mark items ready, bring them back, and delete a kitchen-log line. */
+import { writeTransaction } from '../../db/client';
 import { and, desc, eq, ne } from 'drizzle-orm';
 import { kdsLog, orderItems, orders } from '../../db/schema';
 import type { AppContext } from '../context';
@@ -9,11 +10,11 @@ import type { Executor } from './tx';
 
 type ItemRow = typeof orderItems.$inferSelect;
 
-function markReady(tx: Executor, item: ItemRow, tableNo: string, actor: SessionStaff, now: Date): void {
+async function markReady(tx: Executor, item: ItemRow, tableNo: string, actor: SessionStaff, now: Date): Promise<void> {
   if (item.kdsStatus === 'ready') return; // already done: no second log line
   const readyAt = now.toISOString();
-  tx.update(orderItems).set({ kdsStatus: 'ready', kdsReadyAt: readyAt, kdsReadyBy: actor.name }).where(eq(orderItems.id, item.id)).run();
-  tx.insert(kdsLog)
+  await tx.update(orderItems).set({ kdsStatus: 'ready', kdsReadyAt: readyAt, kdsReadyBy: actor.name }).where(eq(orderItems.id, item.id));
+  await tx.insert(kdsLog)
     .values({
       orderId: item.orderId,
       orderItemId: item.id,
@@ -25,55 +26,53 @@ function markReady(tx: Executor, item: ItemRow, tableNo: string, actor: SessionS
       readyAt,
       prepSeconds: secondsSince(item.kdsSentAt, now),
       readyBy: actor.name,
-    })
-    .run();
+    });
 }
 
 /** Back to pending, and drop the item's latest log line so the kitchen reports stay true. */
-function undoReady(tx: Executor, item: ItemRow): void {
+async function undoReady(tx: Executor, item: ItemRow): Promise<void> {
   if (item.kdsStatus !== 'ready') return;
-  tx.update(orderItems).set({ kdsStatus: 'pending', kdsReadyAt: null, kdsReadyBy: null }).where(eq(orderItems.id, item.id)).run();
-  const latest = tx
+  await tx.update(orderItems).set({ kdsStatus: 'pending', kdsReadyAt: null, kdsReadyBy: null }).where(eq(orderItems.id, item.id));
+  const latest = (await tx
     .select({ id: kdsLog.id })
     .from(kdsLog)
     .where(eq(kdsLog.orderItemId, item.id))
     .orderBy(desc(kdsLog.id))
-    .limit(1)
-    .get();
-  if (latest) tx.delete(kdsLog).where(eq(kdsLog.id, latest.id)).run();
+    .limit(1))[0];
+  if (latest) await tx.delete(kdsLog).where(eq(kdsLog.id, latest.id));
 }
 
 export type KdsReadyInput = { orderItemId: number; ready: boolean } | { orderId: number; ready: false };
 
 /** Returns `order_done`: every kitchen item of the order is ready. */
-export function setKitchenReady(app: AppContext, actor: SessionStaff, input: KdsReadyInput): { order_done: boolean } {
-  return app.db.transaction((tx) => {
+export async function setKitchenReady(app: AppContext, actor: SessionStaff, input: KdsReadyInput): Promise<{ order_done: boolean }> {
+  return await writeTransaction(app.db, async (tx) => {
     const now = app.now();
     let orderId: number;
     if ('orderItemId' in input) {
-      const item = tx.select().from(orderItems).where(eq(orderItems.id, input.orderItemId)).get();
+      const item = (await tx.select().from(orderItems).where(eq(orderItems.id, input.orderItemId)))[0];
       if (!item) throw new DomainError('order_not_editable');
       orderId = item.orderId;
-      const order = tx.select().from(orders).where(eq(orders.id, orderId)).get();
+      const order = (await tx.select().from(orders).where(eq(orders.id, orderId)))[0];
       if (!order || order.status !== 'pending') throw new DomainError('order_not_editable');
       if (item.kdsStatus === 'none') throw new DomainError('not_a_kitchen_item');
-      if (input.ready) markReady(tx, item, order.tableNo, actor, now);
-      else undoReady(tx, item);
+      if (input.ready) await markReady(tx, item, order.tableNo, actor, now);
+      else await undoReady(tx, item);
     } else {
       orderId = input.orderId;
-      const order = tx.select().from(orders).where(eq(orders.id, orderId)).get();
+      const order = (await tx.select().from(orders).where(eq(orders.id, orderId)))[0];
       if (!order || order.status !== 'pending') throw new DomainError('order_not_editable');
-      for (const item of tx.select().from(orderItems).where(and(eq(orderItems.orderId, orderId), ne(orderItems.kdsStatus, 'none'))).all()) {
-        undoReady(tx, item);
+      for (const item of await tx.select().from(orderItems).where(and(eq(orderItems.orderId, orderId), ne(orderItems.kdsStatus, 'none')))) {
+        await undoReady(tx, item);
       }
     }
-    const kitchen = tx.select({ status: orderItems.kdsStatus }).from(orderItems).where(and(eq(orderItems.orderId, orderId), ne(orderItems.kdsStatus, 'none'))).all();
+    const kitchen = await tx.select({ status: orderItems.kdsStatus }).from(orderItems).where(and(eq(orderItems.orderId, orderId), ne(orderItems.kdsStatus, 'none')));
     return { order_done: kitchen.length > 0 && kitchen.every((k) => k.status === 'ready') };
   });
 }
 
 /** Delete one kitchen-log line (kitchen report "quick remove"). */
-export function removeKdsLogLine(app: AppContext, logId: number): void {
-  const result = app.db.delete(kdsLog).where(eq(kdsLog.id, logId)).run();
-  if (result.changes === 0) throw new DomainError('not_found');
+export async function removeKdsLogLine(app: AppContext, logId: number): Promise<void> {
+  const result = await app.db.delete(kdsLog).where(eq(kdsLog.id, logId));
+  if (result.count === 0) throw new DomainError('not_found');
 }

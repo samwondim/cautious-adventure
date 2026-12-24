@@ -15,8 +15,8 @@ import type { ApiMenuItem, ApiOrder } from '../../src/lib/api/types';
 import { addMenuItem as addToCart } from '../../src/lib/screens/cart';
 
 let app: TestApp;
-beforeEach(() => {
-  app = createTestApp();
+beforeEach(async () => {
+  app = await createTestApp();
   resetRequest();
 });
 afterEach(() => app.cleanup());
@@ -41,7 +41,7 @@ describe('/cashier access', () => {
     for (const role of ['admin', 'cashier', 'waitress'] as const) {
       resetRequest();
       await signInAs(app, `User ${role}`, role);
-      const plain = text(await html(CashierPage()));
+      const plain = text(await html(await CashierPage()));
       expect(plain, role).toContain('Origin command center');
       expect(plain).toContain('Activate notifications');
       for (const label of labels[role]) expect(plain, `${role}: ${label}`).toContain(label);
@@ -51,19 +51,19 @@ describe('/cashier access', () => {
 
   it('a waitress sees no manual order button and no kitchen or report buttons while waitress orders are off', async () => {
     await signInAs(app, 'Netsi', 'waitress');
-    const plain = text(await html(CashierPage()));
+    const plain = text(await html(await CashierPage()));
     for (const label of ['Manual order', 'Kitchen screen', 'Daily reports', 'Download CSV']) expect(plain).not.toContain(label);
     expect(plain).toContain('Waitress, my orders');
   });
 
   it('names the signed-in person and role in the header', async () => {
     await signInAs(app, 'Elias', 'cashier');
-    expect(text(await html(CashierPage()))).toContain('Elias (Cashier)');
+    expect(text(await html(await CashierPage()))).toContain('Elias (Cashier)');
   });
 
   it('shows the state of the live stream in the header, not a fixed "live"', async () => {
     await signInAs(app, 'Elias', 'cashier');
-    const plain = text(await html(CashierPage()));
+    const plain = text(await html(await CashierPage()));
     expect(plain).toContain('Connecting'); // nothing has connected while the server renders
     expect(plain).not.toContain('System live');
   });

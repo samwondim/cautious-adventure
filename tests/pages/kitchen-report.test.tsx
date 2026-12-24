@@ -14,15 +14,15 @@ import KitchenReportPage from '../../app/(staff)/reports/kitchen/page';
 import { removeKitchenLine } from '../../app/(staff)/reports/kitchen/actions';
 
 let app: TestApp;
-beforeEach(() => {
-  app = createTestApp();
+beforeEach(async () => {
+  app = await createTestApp();
   resetRequest();
   revalidatePath.mockClear();
-  addMenuItem(app, { id: 7, name: 'Burger', category: 'Food' });
+  await addMenuItem(app, { id: 7, name: 'Burger', category: 'Food' });
 });
 afterEach(() => app.cleanup());
 
-const render = (query: Record<string, string> = {}) => html(KitchenReportPage({ searchParams: Promise.resolve(query) }));
+const render = async (query: Record<string, string> = {}) => html(await KitchenReportPage({ searchParams: Promise.resolve(query) }));
 const TODAY = '2026-12-21T07:00:00.000Z';
 
 describe('/reports/kitchen access', () => {
@@ -45,7 +45,7 @@ describe('/reports/kitchen access', () => {
 describe('/reports/kitchen page', () => {
   it('shows the cards, the cooked table, the check and the flagged lines', async () => {
     await signInAs(app, 'Boss', 'admin');
-    addKdsLog(app, { orderId: 4001, menuItemId: 7, name: 'Burger', quantity: 3, table: 'T4', readyAt: TODAY, prepSeconds: 245, readyBy: 'Hana' });
+    await addKdsLog(app, { orderId: 4001, menuItemId: 7, name: 'Burger', quantity: 3, table: 'T4', readyAt: TODAY, prepSeconds: 245, readyBy: 'Hana' });
     const markup = await render();
     const plain = text(markup);
     expect(plain).toContain('Items cooked');
@@ -75,7 +75,7 @@ describe('/reports/kitchen page', () => {
 
 describe('removeKitchenLine action', () => {
   it('is refused with no session, for every other role, and for a bad id', async () => {
-    const id = addKdsLog(app, { orderId: 1, menuItemId: 7, name: 'Burger', readyAt: TODAY });
+    const id = await addKdsLog(app, { orderId: 1, menuItemId: 7, name: 'Burger', readyAt: TODAY });
     expect(await removeKitchenLine(id)).toMatchObject({ ok: false, error: 'not_authenticated' });
     for (const role of ['cashier', 'waitress', 'kitchen'] as const) {
       resetRequest();
@@ -85,23 +85,23 @@ describe('removeKitchenLine action', () => {
     resetRequest();
     await signInAs(app, 'Boss', 'admin');
     for (const bad of [0, -1, 1.5, Number.NaN, '3' as unknown as number]) expect(await removeKitchenLine(bad)).toMatchObject({ ok: false, error: 'invalid_request' });
-    expect(app.db.select().from(kdsLog).all()).toHaveLength(1);
+    expect(await app.db.select().from(kdsLog).orderBy(kdsLog.id)).toHaveLength(1);
     expect(revalidatePath).not.toHaveBeenCalled();
   });
 
   it('is refused after the session expired', async () => {
-    const id = addKdsLog(app, { orderId: 1, menuItemId: 7, name: 'Burger', readyAt: TODAY });
+    const id = await addKdsLog(app, { orderId: 1, menuItemId: 7, name: 'Burger', readyAt: TODAY });
     await signInAs(app, 'Boss', 'admin');
     app.advance(301);
     expect(await removeKitchenLine(id)).toMatchObject({ ok: false, error: 'not_authenticated' });
-    expect(app.db.select().from(kdsLog).where(eq(kdsLog.id, id)).all()).toHaveLength(1);
+    expect(await app.db.select().from(kdsLog).where(eq(kdsLog.id, id)).orderBy(kdsLog.id)).toHaveLength(1);
   });
 
   it('removes the line for the admin, then answers not_found for the same line, with a plain message', async () => {
-    const id = addKdsLog(app, { orderId: 1, menuItemId: 7, name: 'Burger', readyAt: TODAY });
+    const id = await addKdsLog(app, { orderId: 1, menuItemId: 7, name: 'Burger', readyAt: TODAY });
     await signInAs(app, 'Boss', 'admin');
     expect(await removeKitchenLine(id)).toEqual({ ok: true });
-    expect(app.db.select().from(kdsLog).all()).toHaveLength(0);
+    expect(await app.db.select().from(kdsLog).orderBy(kdsLog.id)).toHaveLength(0);
     expect(revalidatePath).toHaveBeenCalledWith('/reports/kitchen');
     const again = await removeKitchenLine(id);
     expect(again).toMatchObject({ ok: false, error: 'not_found' });

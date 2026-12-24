@@ -12,7 +12,7 @@ const body = z.object({
 
 export const manual_order: LegacyEndpoint = {
   async POST(call) {
-    const auth = requireStaff(call, ['admin', 'cashier', 'waitress']);
+    const auth = await requireStaff(call, ['admin', 'cashier', 'waitress']);
     if (!auth.ok) return auth.response;
     const parsed = await parseJson(call, body);
     if (!parsed.ok) return parsed.response;

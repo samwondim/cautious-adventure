@@ -7,15 +7,15 @@ import { listBackups } from '../../src/server/domain/backup';
 import { runImport } from '../../src/server/import/run-import';
 import { legacySnapshot } from '../../src/server/import/snapshot';
 import { verifyImport } from '../../src/server/import/verify';
-import { openDb } from '../../src/db/client';
 import { callLegacyRaw, createTestApp, type TestApp } from '../helpers/app';
 import { addAndLogin, type Person } from '../helpers/people';
 import { addMenuItem, addOrder, addReceipt, setSetting } from '../helpers/seed';
+import { createTestSchema, query } from '../helpers/database';
 
 let app: TestApp;
 let admin: Person, cashier: Person, waitress: Person, kitchen: Person;
 beforeEach(async () => {
-  app = createTestApp();
+  app = await createTestApp();
   admin = await addAndLogin(app, 'admin', 'admin');
   cashier = await addAndLogin(app, 'cashier', 'cashier', '2345');
   waitress = await addAndLogin(app, 'waitress', 'waitress', '3456');
@@ -34,7 +34,7 @@ describe('backup_download', () => {
       expect(res.status).toBe(403);
       expect(await res.json()).toEqual({ ok: false, error: 'not_allowed' });
     }
-    expect(listBackups(app)).toEqual([]);
+    expect(await listBackups(app)).toEqual([]);
   });
 
   it('only answers GET', async () => {
@@ -48,7 +48,7 @@ describe('backup_download', () => {
   });
 
   it('streams a fresh snapshot as an attachment named like the legacy file, and records it', async () => {
-    addOrder(app, { status: 'completed', completedAt: '2026-12-21T07:00:00.000Z' });
+    await addOrder(app, { status: 'completed', completedAt: '2026-12-21T07:00:00.000Z' });
     const res = await download(admin);
     expect(res.status).toBe(200);
     expect(res.headers.get('content-type')).toBe('application/json; charset=utf-8');
@@ -61,16 +61,16 @@ describe('backup_download', () => {
     expect(readFileSync(path.join(dir, 'snapshot_manual_2026-12-21_110000.json'), 'utf8')).toBe(body);
     expect(existsSync(path.join(dir, 'snapshot_manual_2026-12-21_110000.db'))).toBe(true);
     expect(readdirSync(dir).filter((f) => f.endsWith('.tmp') || f.startsWith('.'))).toEqual([]);
-    expect(listBackups(app)).toMatchObject([{ kind: 'snapshot', file: 'snapshot_manual_2026-12-21_110000.json', sizeBytes: Buffer.byteLength(body), dbCopy: true }]);
-    expect(app.db.$client.prepare('SELECT kind, file, size_bytes, created_at FROM backups').all()).toEqual([
+    expect(await listBackups(app)).toMatchObject([{ kind: 'snapshot', file: 'snapshot_manual_2026-12-21_110000.json', sizeBytes: Buffer.byteLength(body), dbCopy: true }]);
+    expect(await query(app.db, 'SELECT kind, file, size_bytes, created_at FROM backups')).toEqual([
       { kind: 'snapshot', file: 'snapshot_manual_2026-12-21_110000.json', size_bytes: Buffer.byteLength(body), created_at: '2026-12-21T08:00:00.000Z' },
     ]);
     expect(legacySnapshot.parse(JSON.parse(body)).tables.orders).toHaveLength(1);
   });
 
   it('never puts PIN hashes, sessions or the secret settings in the download', async () => {
-    setSetting(app, 'master_reset_pin_hash', '$2y$10$masterhashmasterhashmasterhashmasterhashmasterhash12');
-    setSetting(app, 'scan_key', 'scan-key-secret-value');
+    await setSetting(app, 'master_reset_pin_hash', '$2y$10$masterhashmasterhashmasterhashmasterhashmasterhash12');
+    await setSetting(app, 'scan_key', 'scan-key-secret-value');
     const body = await (await download(admin)).text();
     expect(body).not.toContain('master_reset_pin_hash');
     expect(body).not.toContain('scan_key');
@@ -83,7 +83,7 @@ describe('backup_download', () => {
     await download(admin);
     app.advance(1);
     await download(admin);
-    expect(listBackups(app).map((b) => b.file).sort()).toEqual(['snapshot_manual_2026-12-21_110000.json', 'snapshot_manual_2026-12-21_110001.json']);
+    expect((await listBackups(app)).map((b) => b.file).sort()).toEqual(['snapshot_manual_2026-12-21_110000.json', 'snapshot_manual_2026-12-21_110001.json']);
   });
 
   it('fails with snapshot_failed, not a half file, when the backups folder is not writable', async () => {
@@ -92,7 +92,7 @@ describe('backup_download', () => {
     const res = await download(admin);
     expect(res.status).toBe(500);
     expect(await res.json()).toMatchObject({ ok: false, error: 'snapshot_failed', message: expect.stringContaining('nothing was changed') });
-    expect(listBackups(app)).toEqual([]);
+    expect(await listBackups(app)).toEqual([]);
   });
 
   it('is rewritten from the legacy URL outside api/', async () => {
@@ -103,11 +103,11 @@ describe('backup_download', () => {
 
 describe('restore procedure: a downloaded backup re-imports and passes verify-import', () => {
   it('imports the downloaded file into a new database', async () => {
-    const menu = addMenuItem(app, { name: 'Chaofan', category: 'Chaofan', priceCents: 39000 });
-    const order = addOrder(app, { status: 'completed', completedAt: '2026-12-21T07:00:00.000Z', createdAt: '2026-12-21T06:00:00.000Z', waiterId: admin.id, waiterName: 'admin', items: [{ name: 'Chaofan', priceCents: 39000, menuItemId: menu }] });
-    app.db.$client.prepare("UPDATE orders SET completed_by_id = ?, completed_by_name = 'admin', payment_method_1 = 'Cash', payment_amount_1_cents = 39000, payment_methods = 'Cash' WHERE id = ?").run(admin.id, order);
-    addReceipt(app, order, admin.id, 'CBE', 'rc_20261221_070000_aaaaaaaaaaaa.jpg');
-    app.db.$client.prepare("UPDATE payment_receipts SET captured_by_name = 'admin'").run();
+    const menu = await addMenuItem(app, { name: 'Chaofan', category: 'Chaofan', priceCents: 39000 });
+    const order = await addOrder(app, { status: 'completed', completedAt: '2026-12-21T07:00:00.000Z', createdAt: '2026-12-21T06:00:00.000Z', waiterId: admin.id, waiterName: 'admin', items: [{ name: 'Chaofan', priceCents: 39000, menuItemId: menu }] });
+    await query(app.db, "UPDATE orders SET completed_by_id = ?, completed_by_name = 'admin', payment_method_1 = 'Cash', payment_amount_1_cents = 39000, payment_methods = 'Cash' WHERE id = ?", admin.id, order);
+    await addReceipt(app, order, admin.id, 'CBE', 'rc_20261221_070000_aaaaaaaaaaaa.jpg');
+    await query(app.db, "UPDATE payment_receipts SET captured_by_name = 'admin'");
     const receipts = path.join(app.config.storageDir, 'receipts');
     mkdirSync(receipts, { recursive: true });
     writeFileSync(path.join(receipts, 'rc_20261221_070000_aaaaaaaaaaaa.jpg'), 'jpeg');
@@ -117,12 +117,15 @@ describe('restore procedure: a downloaded backup re-imports and passes verify-im
     const snapshot = legacySnapshot.parse(JSON.parse(readFileSync(file, 'utf8')));
 
     const dir = path.dirname(file);
-    runImport({ snapshot, receiptsDir: receipts, outFile: path.join(dir, 'restored.db'), storageDir: path.join(dir, 'storage') });
-    const db = openDb(path.join(dir, 'restored.db'));
-    const result = verifyImport(snapshot, db, path.join(dir, 'storage', 'receipts'));
-    expect(result.checks.filter((c) => !c.ok)).toEqual([]);
-    expect(db.$client.prepare('SELECT count(*) AS n FROM orders').get()).toEqual({ n: 1 });
-    db.$client.close();
-    rmSync(dir, { recursive: true, force: true });
+    const restored = await createTestSchema({ migrate: false });
+    try {
+      await runImport({ snapshot, receiptsDir: receipts, db: restored.db, storageDir: path.join(dir, 'storage') });
+      const result = await verifyImport(snapshot, restored.db, path.join(dir, 'storage', 'receipts'));
+      expect(result.checks.filter((c) => !c.ok)).toEqual([]);
+      expect((await query(restored.db, 'SELECT count(*) AS n FROM orders'))[0]).toEqual({ n: 1 });
+    } finally {
+      await restored.drop();
+      rmSync(dir, { recursive: true, force: true });
+    }
   });
 });

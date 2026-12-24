@@ -64,21 +64,20 @@ function readLines(raw: unknown[]): RawLine[] {
  * `empty_cart` for no lines; `invalid_item` for an unknown, deleted or
  * out-of-stock menu item, a custom name that is not configured, or a bad quantity.
  */
-export function resolveCart(db: Executor, rawItems: unknown): CartLine[] {
+export async function resolveCart(db: Executor, rawItems: unknown): Promise<CartLine[]> {
   if (!Array.isArray(rawItems) || rawItems.length === 0) throw new DomainError('empty_cart');
   const lines = readLines(rawItems);
 
   const ids = lines.flatMap((l) => (l.menuItemId === null ? [] : [l.menuItemId]));
   const menu = ids.length
-    ? db
+    ? await db
         .select({ item: menuItems, sendsToKitchen: menuCategories.sendsToKitchen })
         .from(menuItems)
         .leftJoin(menuCategories, eq(menuCategories.name, menuItems.category))
         .where(and(inArray(menuItems.id, ids), isNull(menuItems.deletedAt)))
-        .all()
     : [];
   const byId = new Map(menu.map((m) => [m.item.id, m]));
-  const custom = new Map(customItems(db).map((c) => [c.name.trim().replace(/\s+/g, ' ').toLowerCase(), c]));
+  const custom = new Map((await customItems(db)).map((c) => [c.name.trim().replace(/\s+/g, ' ').toLowerCase(), c]));
 
   return lines.map((l): CartLine => {
     if (l.menuItemId !== null) {

@@ -14,8 +14,8 @@ const cents = (birr: number): number => Math.round(birr * 100);
 /** An image path the legacy handlers wrote relative to the page: make it absolute so it works from any route. */
 const absolute = (path: string | null): string | null => (path === null ? null : path.startsWith('/') ? path : `/${path}`);
 
-export function ordersV1(app: AppContext, viewer: Viewer): OrdersResponse {
-  const { waitress_manual, orders } = listPendingOrders(app, viewer);
+export async function ordersV1(app: AppContext, viewer: Viewer): Promise<OrdersResponse> {
+  const { waitress_manual, orders } = await listPendingOrders(app, viewer);
   return {
     waitress_manual,
     orders: orders.map((o) => {
@@ -25,15 +25,14 @@ export function ordersV1(app: AppContext, viewer: Viewer): OrdersResponse {
   };
 }
 
-export function menuV1(app: AppContext): MenuResponse {
-  const categories: ApiMenuCategory[] = app.db
+export async function menuV1(app: AppContext): Promise<MenuResponse> {
+  const categories: ApiMenuCategory[] = (await app.db
     .select()
     .from(menuCategories)
-    .orderBy(asc(menuCategories.sortOrder), asc(menuCategories.name))
-    .all()
+    .orderBy(asc(menuCategories.sortOrder), asc(menuCategories.name)))
     .map((c) => ({ name: c.name, sort_order: c.sortOrder, sends_to_kitchen: c.sendsToKitchen }));
   const byName = new Map(categories.map((c) => [c.name, c]));
-  const items: ApiMenuItem[] = listMenu(app.db).map((i) => ({
+  const items: ApiMenuItem[] = (await listMenu(app.db)).map((i) => ({
     id: i.id,
     name: i.name,
     price_cents: cents(i.price),
@@ -50,10 +49,10 @@ export function menuV1(app: AppContext): MenuResponse {
   return { items, categories };
 }
 
-export function configV1(app: AppContext): ConfigResponse {
+export async function configV1(app: AppContext): Promise<ConfigResponse> {
   return {
-    payment_methods: paymentMethods(app.db).map((m) => ({ name: m.name, needs_receipt: m.needsReceipt, icon: absolute(m.icon) })),
-    custom_items: customItems(app.db).map((c) => ({ name: c.name, price_cents: c.priceCents })),
-    reject_window_seconds: rejectWindowSeconds(app.db),
+    payment_methods: (await paymentMethods(app.db)).map((m) => ({ name: m.name, needs_receipt: m.needsReceipt, icon: absolute(m.icon) })),
+    custom_items: (await customItems(app.db)).map((c) => ({ name: c.name, price_cents: c.priceCents })),
+    reject_window_seconds: await rejectWindowSeconds(app.db),
   };
 }

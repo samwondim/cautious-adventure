@@ -16,8 +16,8 @@ import { loginLog, sessions } from '../../src/db/schema';
 import { safeNext } from '../../src/lib/safe-next';
 
 let app: TestApp;
-beforeEach(() => {
-  app = createTestApp();
+beforeEach(async () => {
+  app = await createTestApp();
   resetRequest();
 });
 afterEach(() => app.cleanup());
@@ -91,7 +91,7 @@ describe('getActionStaff', () => {
 
 describe('/login page', () => {
   it('renders the form for a visitor, with the name and PIN labelled', async () => {
-    const markup = await html(LoginPage({ searchParams: Promise.resolve({}) }));
+    const markup = await html(await LoginPage({ searchParams: Promise.resolve({}) }));
     expect(text(markup)).toContain('Sign in');
     expect(markup).toMatch(/<label[^>]*for="username"/);
     expect(markup).toMatch(/<label[^>]*for="pin"/);
@@ -99,32 +99,32 @@ describe('/login page', () => {
   });
 
   it('keeps a safe next in a hidden field and drops an unsafe one', async () => {
-    const safe = await html(LoginPage({ searchParams: Promise.resolve({ next: '/reports/daily' }) }));
+    const safe = await html(await LoginPage({ searchParams: Promise.resolve({ next: '/reports/daily' }) }));
     expect(safe).toContain('name="next"');
-    const unsafe = await html(LoginPage({ searchParams: Promise.resolve({ next: '//evil.example/x' }) }));
+    const unsafe = await html(await LoginPage({ searchParams: Promise.resolve({ next: '//evil.example/x' }) }));
     expect(unsafe).not.toContain('name="next"');
   });
 
   it('sends someone who is already signed in to their home or to next', async () => {
     await signInAs(app, 'Boss', 'admin');
-    expect(await redirectOf(() => LoginPage({ searchParams: Promise.resolve({}) }))).toBe('/admin');
-    expect(await redirectOf(() => LoginPage({ searchParams: Promise.resolve({ next: '/reports/daily' }) }))).toBe('/reports/daily');
+    expect(await redirectOf(async () => LoginPage({ searchParams: Promise.resolve({}) }))).toBe('/admin');
+    expect(await redirectOf(async () => LoginPage({ searchParams: Promise.resolve({ next: '/reports/daily' }) }))).toBe('/reports/daily');
   });
 });
 
 describe('loginAction', () => {
   it('signs in, sets an HttpOnly Strict cookie and goes to the role home', async () => {
-    app.addStaff({ name: 'Abel', pin: '1234', role: 'cashier' });
+    await app.addStaff({ name: 'Abel', pin: '1234', role: 'cashier' });
     const target = await redirectOf(() => loginAction({}, form({ username: 'Abel', pin: '1234' })));
     expect(target).toBe('/cashier');
     const cookie = request.written.get(SESSION_COOKIE)!;
     expect(cookie.value).toMatch(/^[A-Za-z0-9_-]{43}$/);
     expect(cookie.options).toMatchObject({ httpOnly: true, sameSite: 'strict', path: '/' });
-    expect(app.db.select().from(loginLog).all().map((r) => r.event)).toEqual(['login']);
+    expect((await app.db.select().from(loginLog).orderBy(loginLog.id)).map((r) => r.event)).toEqual(['login']);
   });
 
   it('follows a safe next but ignores a foreign one', async () => {
-    app.addStaff({ name: 'Boss', pin: '1234', role: 'admin' });
+    await app.addStaff({ name: 'Boss', pin: '1234', role: 'admin' });
     expect(await redirectOf(() => loginAction({}, form({ username: 'Boss', pin: '1234', next: '/reports/daily?start=2026-12-01' })))).toBe('/reports/daily?start=2026-12-01');
     resetRequest();
     expect(await redirectOf(() => loginAction({}, form({ username: 'Boss', pin: '1234', next: 'https://evil.example' })))).toBe('/admin');
@@ -133,12 +133,12 @@ describe('loginAction', () => {
   });
 
   it('sends the kitchen account to its screen whatever next says', async () => {
-    app.addStaff({ name: 'Kitchen', pin: '1234', role: 'kitchen' });
+    await app.addStaff({ name: 'Kitchen', pin: '1234', role: 'kitchen' });
     expect(await redirectOf(() => loginAction({}, form({ username: 'Kitchen', pin: '1234', next: '/reports/daily' })))).toBe('/kds');
   });
 
   it('answers a wrong PIN with a plain message, keeps the name, never the PIN, and sets no cookie', async () => {
-    app.addStaff({ name: 'Abel', pin: '1234', role: 'cashier' });
+    await app.addStaff({ name: 'Abel', pin: '1234', role: 'cashier' });
     const state = await loginAction({}, form({ username: 'Abel', pin: '9999' }));
     expect(state).toMatchObject({ error: 'invalid_login', username: 'Abel' });
     expect(state.message).toContain('do not match');
@@ -152,7 +152,7 @@ describe('loginAction', () => {
   });
 
   it('locks the name after five wrong PINs, with the same counter as the legacy login', async () => {
-    app.addStaff({ name: 'Abel', pin: '1234', role: 'cashier' });
+    await app.addStaff({ name: 'Abel', pin: '1234', role: 'cashier' });
     for (let i = 0; i < 5; i++) await loginAction({}, form({ username: 'Abel', pin: '0000' }));
     const locked = await loginAction({}, form({ username: 'Abel', pin: '1234' }));
     expect(locked).toMatchObject({ error: 'too_many_attempts' });
@@ -161,9 +161,9 @@ describe('loginAction', () => {
 
   it('replaces the session the browser still held', async () => {
     const first = await signInAs(app, 'Abel', 'cashier');
-    expect(app.db.select().from(sessions).all()).toHaveLength(1);
+    expect(await app.db.select().from(sessions).orderBy(sessions.id)).toHaveLength(1);
     await redirectOf(() => loginAction({}, form({ username: 'Abel', pin: '1234' })));
-    const rows = app.db.select().from(sessions).all();
+    const rows = await app.db.select().from(sessions).orderBy(sessions.id);
     expect(rows).toHaveLength(1);
     expect(request.cookies.get(SESSION_COOKIE)).not.toBe(first.cookie.slice(first.cookie.indexOf('=') + 1));
   });
@@ -173,8 +173,8 @@ describe('logoutAction', () => {
   it('ends the session, logs it, clears the cookie and goes to /login', async () => {
     await signInAs(app, 'Abel', 'cashier');
     expect(await redirectOf(() => logoutAction())).toBe('/login');
-    expect(app.db.select().from(sessions).all()).toHaveLength(0);
-    expect(app.db.select().from(loginLog).all().map((r) => r.event)).toContain('logout');
+    expect(await app.db.select().from(sessions).orderBy(sessions.id)).toHaveLength(0);
+    expect((await app.db.select().from(loginLog).orderBy(loginLog.id)).map((r) => r.event)).toContain('logout');
     expect(request.cookies.has(SESSION_COOKIE)).toBe(false);
   });
 
@@ -187,11 +187,11 @@ describe('/admin hub', () => {
   it('shows the Super Admin the pages; no session goes to login; others are not allowed', async () => {
     expect(await redirectOf(() => AdminHub())).toBe('/login?next=%2Fadmin');
     await signInAs(app, 'Boss', 'admin');
-    const markup = text(await html(AdminHub()));
+    const markup = text(await html(await AdminHub()));
     for (const label of ['Daily report', 'Kitchen report', 'Receipts', 'Staff and access', 'Backups', 'QR codes']) expect(markup).toContain(label);
     resetRequest();
     await signInAs(app, 'Cash', 'cashier');
-    expect(text(await html(AdminHub()))).toContain('Not allowed');
+    expect(text(await html(await AdminHub()))).toContain('Not allowed');
     resetRequest();
     await signInAs(app, 'Kit', 'kitchen');
     expect(await redirectOf(() => AdminHub())).toBe('/kds');

@@ -16,6 +16,7 @@ import type { StaffRole } from '../../db/schema';
 import { LIVE_TOPICS, type LiveTopic, type TopicVersions } from '../../lib/live/topics';
 import { authenticateToken } from '../auth/sessions';
 import type { AppContext } from '../context';
+import { errorMessage } from '../errors';
 import { getHub } from './hub';
 import type { Versions } from './watcher';
 
@@ -82,15 +83,16 @@ export function openLiveStream({ app, token, sessionId, role, topics, signal }: 
   const versionsEvent = (all: Versions): string => event('versions', Object.fromEntries(topics.map((t) => [t, all[t]])) satisfies TopicVersions);
 
   /** False when the stream was closed because the session no longer allows it. */
-  function stillSignedIn(): boolean {
+  async function stillSignedIn(): Promise<boolean> {
     let session;
     try {
-      session = authenticateToken(app, token, { refresh: false });
+      session = await authenticateToken(app, token, { refresh: false });
     } catch (err) {
       // A busy database must not sign the screen out; the next check decides.
-      console.error('live session check failed:', err instanceof Error ? err.message : 'unknown error');
+      console.error('live session check failed:', errorMessage(err));
       return true;
     }
+    if (closed) return false;
     if (!session) {
       send(event('signed_out', {}));
       close();
@@ -103,25 +105,43 @@ export function openLiveStream({ app, token, sessionId, role, topics, signal }: 
     return true;
   }
 
+  // What the stream does happens in order: a change that arrives during a session check waits for it.
+  let queue: Promise<void> = Promise.resolve();
+  function next(work: () => Promise<void>): Promise<void> {
+    const result = queue.then(() => (closed ? undefined : work()));
+    queue = result.catch((err) => console.error('live stream failed:', errorMessage(err)));
+    hub.track(queue);
+    return result;
+  }
+
   return new ReadableStream<Uint8Array>({
     start(c) {
       controller = c;
       if (signal.aborted) return close();
       signal.addEventListener('abort', close, { once: true });
-      try {
-        const subscription = hub.watcher.subscribe((changed, versions) => {
-          if (changed.has('staff') && !stillSignedIn()) return;
-          if (topics.some((t) => changed.has(t))) send(versionsEvent(versions));
+      heartbeat = setInterval(() => {
+        void next(async () => {
+          if (await stillSignedIn()) send(`: heartbeat\n\n${event('ping', {})}`);
         });
+      }, HEARTBEAT_MS);
+      void next(async () => {
+        const subscription = await hub.watcher.subscribe((changed, versions) => {
+          void next(async () => {
+            if (changed.has('staff') && !(await stillSignedIn())) return;
+            if (topics.some((t) => changed.has(t))) send(versionsEvent(versions));
+          });
+        });
+        // Closed while the read ran: give the place in the watcher back at once.
+        if (closed) return subscription.unsubscribe();
         unsubscribe = subscription.unsubscribe;
         send(`retry: ${RETRY_MS}\n\n${versionsEvent(subscription.versions)}`);
-      } catch (err) {
-        close();
-        throw err;
-      }
-      heartbeat = setInterval(() => {
-        if (stillSignedIn()) send(`: heartbeat\n\n${event('ping', {})}`);
-      }, HEARTBEAT_MS);
+      }).catch((err) => {
+        // No first numbers, no stream: the screen reconnects.
+        closed = true;
+        if (heartbeat !== null) clearInterval(heartbeat);
+        slot?.release();
+        c.error(err);
+      });
     },
     cancel: close,
   });

@@ -1,8 +1,9 @@
 /** A small snapshot in the legacy format, with the awkward rows the backup format has to carry (split payment, cancelled order, nulls, Unicode, a slash). */
-import { mkdirSync, mkdtempSync, writeFileSync } from 'node:fs';
+import { mkdirSync, mkdtempSync, rmSync, writeFileSync } from 'node:fs';
 import { tmpdir } from 'node:os';
 import path from 'node:path';
-import { openDb, type Db } from '../../src/db/client';
+import type { Db } from '../../src/db/client';
+import { createTestSchema } from './database';
 import type { AppContext } from '../../src/server/context';
 import { configFromEnv } from '../../src/server/context';
 import { runImport } from '../../src/server/import/run-import';
@@ -177,17 +178,27 @@ export interface ImportedFixture {
   receiptsDir: string;
   app: AppContext & { db: Db };
   snapshot: LegacySnapshot;
+  /** Drop the schema and the temporary folder. */
+  cleanup(): Promise<void>;
 }
 
-/** Import `snapshot` (default: the fixture) into a temporary database and return a context for it. */
-export function importFixture(snapshot: LegacySnapshot = fixtureSnapshot(), now = new Date('2026-12-21T08:00:00.000Z')): ImportedFixture {
+/** Import `snapshot` (default: the fixture) into a schema of its own and return a context for it. */
+export async function importFixture(snapshot: LegacySnapshot = fixtureSnapshot(), now = new Date('2026-12-21T08:00:00.000Z')): Promise<ImportedFixture> {
   const dir = mkdtempSync(path.join(tmpdir(), 'origin-backup-'));
   const receiptsDir = path.join(dir, 'in-receipts');
   mkdirSync(receiptsDir);
   for (const r of snapshot.tables.payment_receipts) writeFileSync(path.join(receiptsDir, r.image_path), 'jpeg');
-  const outFile = path.join(dir, 'a.db');
   const storageDir = path.join(dir, 'storage');
-  runImport({ snapshot, receiptsDir, outFile, storageDir });
-  const db = openDb(outFile);
-  return { dir, receiptsDir, snapshot, app: { db, now: () => new Date(now), config: { ...configFromEnv({}), storageDir } } };
+  const { db, drop } = await createTestSchema();
+  await runImport({ snapshot, receiptsDir, db, storageDir });
+  return {
+    dir,
+    receiptsDir,
+    snapshot,
+    app: { db, now: () => new Date(now), config: { ...configFromEnv({}), storageDir } },
+    async cleanup() {
+      await drop();
+      rmSync(dir, { recursive: true, force: true });
+    },
+  };
 }

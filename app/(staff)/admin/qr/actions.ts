@@ -17,8 +17,8 @@ import { rotateScanKey } from '@/server/domain/table-session';
 export async function rotateQrKey(): Promise<ActionResult> {
   const access = await getActionStaff(['admin']);
   if (!access.ok) return access.result;
-  const result = await runDomain(() => {
-    rotateScanKey(getAppContext().db);
+  const result = await runDomain(async () => {
+    await rotateScanKey((await getAppContext()).db);
     return {};
   });
   if (result.ok) revalidatePath('/admin/qr');
@@ -33,9 +33,9 @@ export async function saveQrTableList(input: { text: string }): Promise<ActionRe
   if (!parsed.success) return failure('invalid_request');
   const list = parseTableList(parsed.data.text);
   if (!list.ok) return failure('invalid_table');
-  const result = await runDomain(() => {
+  const result = await runDomain(async () => {
     if (!list.ok) throw new DomainError('invalid_table');
-    saveQrTables(getAppContext().db, list.labels);
+    await saveQrTables((await getAppContext()).db, list.labels);
     return { count: list.labels.length };
   });
   if (result.ok) revalidatePath('/admin/qr');

@@ -9,13 +9,13 @@ vi.mock('next/headers', async () => (await import('../helpers/next-headers-mock'
 import DailyReportPage from '../../app/(staff)/reports/daily/page';
 
 let app: TestApp;
-beforeEach(() => {
-  app = createTestApp();
+beforeEach(async () => {
+  app = await createTestApp();
   resetRequest();
 });
 afterEach(() => app.cleanup());
 
-const render = (query: Record<string, string> = {}) => html(DailyReportPage({ searchParams: Promise.resolve(query) }));
+const render = async (query: Record<string, string> = {}) => html(await DailyReportPage({ searchParams: Promise.resolve(query) }));
 // T0 is 2026-12-21 08:00Z, which is 11:00 in Addis.
 const TODAY_NOON = '2026-12-21T09:00:00.000Z';
 
@@ -49,8 +49,8 @@ describe('/reports/daily access', () => {
 describe('/reports/daily page', () => {
   it('shows today in Addis time by default with the figures, in Birr', async () => {
     await signInAs(app, 'Boss', 'admin');
-    addCompletedOrder(app, { table: 'T9', completedAt: TODAY_NOON, pay: [['Cash', 125000]], tipCents: 5000, tipTo: 'Abel', items: [{ name: 'Special Kitfo', priceCents: 120000, quantity: 1 }], waiterName: 'Sara', staffName: 'Netsi' });
-    addCompletedOrder(app, { completedAt: '2026-12-20T09:00:00.000Z', pay: [['Cash', 50000]] });
+    await addCompletedOrder(app, { table: 'T9', completedAt: TODAY_NOON, pay: [['Cash', 125000]], tipCents: 5000, tipTo: 'Abel', items: [{ name: 'Special Kitfo', priceCents: 120000, quantity: 1 }], waiterName: 'Sara', staffName: 'Netsi' });
+    await addCompletedOrder(app, { completedAt: '2026-12-20T09:00:00.000Z', pay: [['Cash', 50000]] });
     const markup = text(await render());
     expect(markup).toContain('21 Dec 2026, Addis time');
     expect(markup).toContain('1 order');
@@ -84,8 +84,8 @@ describe('/reports/daily page', () => {
 
   it('filters the completed orders by payment method with the count and the amount paid with it', async () => {
     await signInAs(app, 'Boss', 'admin');
-    addCompletedOrder(app, { table: 'SPLIT', completedAt: TODAY_NOON, pay: [['Cash', 5000], ['CBE', 46000]] });
-    addCompletedOrder(app, { table: 'CASHONLY', completedAt: TODAY_NOON, pay: [['Cash', 7000]] });
+    await addCompletedOrder(app, { table: 'SPLIT', completedAt: TODAY_NOON, pay: [['Cash', 5000], ['CBE', 46000]] });
+    await addCompletedOrder(app, { table: 'CASHONLY', completedAt: TODAY_NOON, pay: [['Cash', 7000]] });
     const markup = await render({ method: 'CBE' });
     expect(text(markup)).toContain('1 order paid with CBE');
     expect(text(markup)).toContain('460 Br via CBE');
@@ -99,7 +99,7 @@ describe('/reports/daily page', () => {
 
   it('has one primary action, a table caption and column headers', async () => {
     await signInAs(app, 'Boss', 'admin');
-    addCompletedOrder(app, { completedAt: TODAY_NOON, pay: [['Cash', 1000]] });
+    await addCompletedOrder(app, { completedAt: TODAY_NOON, pay: [['Cash', 1000]] });
     const markup = await render();
     expect(markup).toContain('Download CSV');
     expect(markup).toMatch(/<caption[^>]*>Completed orders in this range<\/caption>/);

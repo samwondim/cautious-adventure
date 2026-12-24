@@ -11,10 +11,10 @@ const body = z.union([
 
 export const login_log_delete: LegacyEndpoint = {
   async POST(call) {
-    const auth = requireStaff(call, ['admin']);
+    const auth = await requireStaff(call, ['admin']);
     if (!auth.ok) return auth.response;
     const parsed = await parseJson(call, body);
     if (!parsed.ok) return parsed.response;
-    return respond(() => ({ deleted: deleteLoginLog(call.app, parsed.data) }));
+    return respond(async () => ({ deleted: await deleteLoginLog(call.app, parsed.data) }));
   },
 };

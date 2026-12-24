@@ -11,14 +11,14 @@ import type { LegacyEndpoint } from './types';
 const query = z.object({ action: z.literal('now').optional() });
 
 export const backup_download: LegacyEndpoint = {
-  GET(call) {
-    const auth = requireStaff(call, ['admin']);
+  async GET(call) {
+    const auth = await requireStaff(call, ['admin']);
     if (!auth.ok) return auth.response;
     const parsed = parseQuery(call, query);
     if (!parsed.ok) return parsed.response;
     try {
       // The file is stored first, then streamed from disk: what is downloaded is exactly what is kept.
-      const snap = createSnapshot(call.app, 'manual');
+      const snap = await createSnapshot(call.app, 'manual');
       return new Response(Readable.toWeb(createReadStream(snap.jsonPath)) as ReadableStream<Uint8Array>, {
         headers: {
           'Content-Type': 'application/json; charset=utf-8',

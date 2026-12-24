@@ -12,7 +12,7 @@ let app: TestApp;
 let admin: Person, cashier: Person, netsi: Person, kitchen: Person;
 
 beforeEach(async () => {
-  app = createTestApp();
+  app = await createTestApp();
   admin = await addAndLogin(app, 'Owner', 'admin', '1111');
   cashier = await addAndLogin(app, 'cashier', 'cashier', '2222');
   netsi = await addAndLogin(app, 'netsi', 'waitress', '3333');
@@ -21,9 +21,9 @@ beforeEach(async () => {
 afterEach(() => app.cleanup());
 
 const manage = (body: Record<string, unknown>, who: Person | null = admin) => post('staff_manage', who, body);
-const row = (id: number) => app.db.select().from(staff).where(eq(staff.id, id)).get()!;
-const byName = (name: string) => app.db.select().from(staff).where(eq(staff.name, name)).get();
-const sessionCount = (id: number) => app.db.select().from(sessions).where(eq(sessions.staffId, id)).all().length;
+const row = async (id: number) => (await app.db.select().from(staff).where(eq(staff.id, id)))[0]!;
+const byName = async (name: string) => (await app.db.select().from(staff).where(eq(staff.name, name)).orderBy(staff.id))[0];
+const sessionCount = async (id: number) => (await app.db.select().from(sessions).where(eq(sessions.staffId, id)).orderBy(sessions.id)).length;
 /** The legacy page reads these codes from `ERR` in admin.js. */
 const failure = (res: Awaited<ReturnType<typeof manage>>) => res.body.error;
 
@@ -31,7 +31,7 @@ describe('access', () => {
   it('is for the admin only', async () => {
     for (const who of [cashier, netsi, kitchen]) expect(failure(await manage({ action: 'add', name: 'X', pin: '5555', role: 'cashier' }, who))).toBe('not_allowed');
     expect(failure(await manage({ action: 'add', name: 'X', pin: '5555', role: 'cashier' }, null))).toBe('not_authenticated');
-    expect(byName('X')).toBeUndefined();
+    expect(await byName('X')).toBeUndefined();
   });
 
   it('answers invalid_request for an unknown action or a malformed body', async () => {
@@ -47,14 +47,14 @@ describe('add', () => {
       const pin = String(5000 + i);
       const res = await manage({ action: 'add', name: `New ${role}`, pin, role });
       expect(res.body).toEqual({ ok: true, id: expect.any(Number) });
-      expect(row(res.body.id as number)).toMatchObject({ name: `New ${role}`, role, active: true, deletedAt: null, color: expect.stringMatching(/^#[0-9a-f]{6}$/) });
+      expect(await row(res.body.id as number)).toMatchObject({ name: `New ${role}`, role, active: true, deletedAt: null, color: expect.stringMatching(/^#[0-9a-f]{6}$/) });
       expect((await loginCall(`New ${role}`, pin)).body.ok).toBe(true);
     }
   });
 
   it('stores a bcrypt hash, never the PIN', async () => {
     const res = await manage({ action: 'add', name: 'Sara', pin: '654321', role: 'waitress' });
-    const hash = row(res.body.id as number).pinHash!;
+    const hash = (await row(res.body.id as number)).pinHash!;
     expect(hash).not.toContain('654321');
     expect(bcrypt.compareSync('654321', hash)).toBe(true);
   });
@@ -63,7 +63,7 @@ describe('add', () => {
     const colours = new Set<string>();
     for (let i = 0; i < 5; i++) {
       const res = await manage({ action: 'add', name: `S${i}`, pin: `70${i}0`, role: 'waitress' });
-      colours.add(row(res.body.id as number).color!);
+      colours.add((await row(res.body.id as number)).color!);
     }
     expect(colours.size).toBe(5);
   });
@@ -81,7 +81,7 @@ describe('add', () => {
   it('answers pin_format and pin_in_use', async () => {
     for (const pin of ['123', '1234567', 'abcd', '12 34', '']) expect(failure(await manage({ action: 'add', name: 'X', pin, role: 'cashier' }))).toBe('pin_format');
     expect(failure(await manage({ action: 'add', name: 'X', pin: '2222', role: 'cashier' }))).toBe('pin_in_use');
-    expect(byName('X')).toBeUndefined();
+    expect(await byName('X')).toBeUndefined();
   });
 
   it('answers invalid_role for a role that does not exist', async () => {
@@ -92,7 +92,7 @@ describe('add', () => {
 describe('set_color', () => {
   it('sets a hex colour, and answers bad_color or not_found otherwise', async () => {
     expect((await manage({ action: 'set_color', id: netsi.id, color: '#AA00ff' })).body).toEqual({ ok: true });
-    expect(row(netsi.id).color).toBe('#aa00ff');
+    expect((await row(netsi.id)).color).toBe('#aa00ff');
     for (const color of ['red', '#fff', '#12345g', '']) expect(failure(await manage({ action: 'set_color', id: netsi.id, color }))).toBe('bad_color');
     expect(failure(await manage({ action: 'set_color', id: 9999, color: '#aa00ff' }))).toBe('not_found');
   });
@@ -100,10 +100,10 @@ describe('set_color', () => {
 
 describe('set_active', () => {
   it('deactivates an account and ends its sessions at once', async () => {
-    expect(sessionCount(cashier.id)).toBe(1);
+    expect(await sessionCount(cashier.id)).toBe(1);
     expect((await manage({ action: 'set_active', id: cashier.id, active: false })).body).toEqual({ ok: true });
-    expect(row(cashier.id).active).toBe(false);
-    expect(sessionCount(cashier.id)).toBe(0);
+    expect((await row(cashier.id)).active).toBe(false);
+    expect(await sessionCount(cashier.id)).toBe(0);
     expect((await get('get_menu', cashier)).body.error).toBe('not_authenticated');
     expect((await loginCall('cashier', '2222')).body.error).toBe('invalid_login');
   });
@@ -115,9 +115,9 @@ describe('set_active', () => {
   });
 
   it('answers pin_required when the account has no PIN yet (imported accounts)', async () => {
-    const imported = app.addStaff({ name: 'Belete', role: 'cashier', pin: null, active: false });
+    const imported = await app.addStaff({ name: 'Belete', role: 'cashier', pin: null, active: false });
     expect(await manage({ action: 'set_active', id: imported, active: true })).toMatchObject({ status: 400, body: { ok: false, error: 'pin_required' } });
-    expect(row(imported).active).toBe(false);
+    expect((await row(imported)).active).toBe(false);
     expect((await manage({ action: 'reset_pin', id: imported, pin: '8080' })).body.ok).toBe(true);
     expect((await manage({ action: 'set_active', id: imported, active: true })).body.ok).toBe(true);
     expect((await loginCall('Belete', '8080')).body.ok).toBe(true);
@@ -125,27 +125,27 @@ describe('set_active', () => {
 
   it('answers cannot_edit_self when the admin deactivates her own account', async () => {
     expect(failure(await manage({ action: 'set_active', id: admin.id, active: false }))).toBe('cannot_edit_self');
-    expect(row(admin.id).active).toBe(true);
+    expect((await row(admin.id)).active).toBe(true);
   });
 
   it('answers not_found for an unknown or deleted account', async () => {
-    const gone = app.addStaff({ name: 'Gone', role: 'waitress', deleted: true });
+    const gone = await app.addStaff({ name: 'Gone', role: 'waitress', deleted: true });
     for (const id of [9999, gone]) expect(failure(await manage({ action: 'set_active', id, active: true }))).toBe('not_found');
   });
 
   it('may deactivate another admin while one more stays active', async () => {
-    const second = app.addStaff({ name: 'Second', role: 'admin', pin: '9999' });
+    const second = await app.addStaff({ name: 'Second', role: 'admin', pin: '9999' });
     expect((await manage({ action: 'set_active', id: second, active: false })).body.ok).toBe(true);
   });
 });
 
 describe('rename', () => {
   it('renames, keeps the old name on past orders, and the new name works at login', async () => {
-    const order = addOrder(app, { waiterId: netsi.id, waiterName: 'netsi' });
+    const order = await addOrder(app, { waiterId: netsi.id, waiterName: 'netsi' });
     expect((await manage({ action: 'rename', id: netsi.id, name: '  Netsanet  ' })).body).toEqual({ ok: true });
-    expect(row(netsi.id).name).toBe('Netsanet');
+    expect((await row(netsi.id)).name).toBe('Netsanet');
     expect((await loginCall('Netsanet', '3333')).body.ok).toBe(true);
-    expect(app.db.query.orders.findFirst({ where: (o, { eq: is }) => is(o.id, order) }).sync()!.waiterName).toBe('netsi');
+    expect((await app.db.query.orders.findFirst({ where: (o, { eq: is }) => is(o.id, order) }))!.waiterName).toBe('netsi');
   });
 
   it('allows a change of case on the same account, and answers name_in_use for someone else\'s name', async () => {
@@ -176,13 +176,13 @@ describe('reset_pin', () => {
 
 describe('delete', () => {
   it('soft-deletes: the account is kept, cannot log in, loses its sessions, and its name can be used again', async () => {
-    const order = addOrder(app, { waiterId: netsi.id, waiterName: 'netsi' });
+    const order = await addOrder(app, { waiterId: netsi.id, waiterName: 'netsi' });
     expect((await manage({ action: 'delete', id: netsi.id })).body).toEqual({ ok: true });
-    expect(row(netsi.id)).toMatchObject({ active: false, deletedAt: T0.toISOString() });
-    expect(sessionCount(netsi.id)).toBe(0);
+    expect(await row(netsi.id)).toMatchObject({ active: false, deletedAt: T0.toISOString() });
+    expect(await sessionCount(netsi.id)).toBe(0);
     expect((await get('get_orders', netsi)).body.error).toBe('not_authenticated');
     expect((await loginCall('netsi', '3333')).body.error).toBe('invalid_login');
-    expect(app.db.query.orders.findFirst({ where: (o, { eq: is }) => is(o.id, order) }).sync()!).toMatchObject({ waiterId: netsi.id, waiterName: 'netsi' });
+    expect((await app.db.query.orders.findFirst({ where: (o, { eq: is }) => is(o.id, order) }))!).toMatchObject({ waiterId: netsi.id, waiterName: 'netsi' });
     expect(((await get('get_waiters', admin)).body.waiters as unknown[])).toEqual([]);
     expect((await manage({ action: 'add', name: 'netsi', pin: '3333', role: 'waitress' })).body.ok).toBe(true);
     expect(failure(await manage({ action: 'rename', id: netsi.id, name: 'x' }))).toBe('not_found');
@@ -190,14 +190,14 @@ describe('delete', () => {
 
   it('answers cannot_edit_self and not_found', async () => {
     expect(failure(await manage({ action: 'delete', id: admin.id }))).toBe('cannot_edit_self');
-    expect(row(admin.id).deletedAt).toBeNull();
+    expect((await row(admin.id)).deletedAt).toBeNull();
     expect(failure(await manage({ action: 'delete', id: 9999 }))).toBe('not_found');
     await manage({ action: 'delete', id: cashier.id });
     expect(failure(await manage({ action: 'delete', id: cashier.id }))).toBe('not_found');
   });
 
   it('may delete another admin while one more stays active', async () => {
-    const second = app.addStaff({ name: 'Second', role: 'admin', pin: '9999' });
+    const second = await app.addStaff({ name: 'Second', role: 'admin', pin: '9999' });
     expect((await manage({ action: 'delete', id: second })).body.ok).toBe(true);
   });
 });
@@ -210,7 +210,7 @@ describe('the last-admin guard', () => {
     for (const action of [{ action: 'delete' as const, id: admin.id }, { action: 'set_active' as const, id: admin.id, active: false }]) {
       await expect(manageStaff(app, ghost, action)).rejects.toMatchObject({ code: 'cannot_delete_admin' });
     }
-    expect(row(admin.id)).toMatchObject({ active: true, deletedAt: null });
+    expect(await row(admin.id)).toMatchObject({ active: true, deletedAt: null });
     expect(await manageStaff(app, ghost, { action: 'set_active', id: cashier.id, active: false })).toEqual({});
   });
 
@@ -220,51 +220,53 @@ describe('the last-admin guard', () => {
 });
 
 describe('login_log_delete', () => {
-  const seedLog = () => {
+  const seedLog = async () => {
     const events = ['login', 'logout', 'failed', 'login', 'failed'] as const;
-    return events.map((event) => app.db.insert(loginLog).values({ event, username: 'x' }).returning({ id: loginLog.id }).get().id);
+    const ids: number[] = [];
+    for (const event of events) ids.push((await app.db.insert(loginLog).values({ event, username: 'x' }).returning({ id: loginLog.id }))[0]!.id);
+    return ids;
   };
-  const remaining = () => app.db.select({ event: loginLog.event }).from(loginLog).all().map((r) => r.event);
+  const remaining = async () => (await app.db.select({ event: loginLog.event }).from(loginLog).orderBy(loginLog.id)).map((r) => r.event);
   const del = (body: unknown, who: Person | null = admin) => post('login_log_delete', who, body);
 
-  beforeEach(() => app.db.delete(loginLog).run()); // drop the rows made by the logins in setup
+  beforeEach(async () => await app.db.delete(loginLog)); // drop the rows made by the logins in setup
 
   it('deletes the rows with the given ids', async () => {
-    const ids = seedLog();
+    const ids = await seedLog();
     expect((await del({ ids: [ids[0], ids[2]] })).body).toEqual({ ok: true, deleted: 2 });
-    expect(remaining()).toEqual(['logout', 'login', 'failed']);
+    expect(await remaining()).toEqual(['logout', 'login', 'failed']);
   });
 
   it('deletes every row of the "all" view', async () => {
-    seedLog();
+    await seedLog();
     expect((await del({ all: true, view: 'all' })).body).toEqual({ ok: true, deleted: 5 });
-    expect(remaining()).toEqual([]);
+    expect(await remaining()).toEqual([]);
   });
 
   it('deletes only the failed rows for the "failed" view, and the login and logout rows for the "login" view', async () => {
-    seedLog();
+    await seedLog();
     expect((await del({ all: true, view: 'failed' })).body.deleted).toBe(2);
-    expect(remaining()).toEqual(['login', 'logout', 'login']);
+    expect(await remaining()).toEqual(['login', 'logout', 'login']);
     expect((await del({ all: true, view: 'login' })).body.deleted).toBe(3);
-    expect(remaining()).toEqual([]);
+    expect(await remaining()).toEqual([]);
   });
 
   it('treats a missing view as "all"', async () => {
-    seedLog();
+    await seedLog();
     expect((await del({ all: true })).body.deleted).toBe(5);
   });
 
   it('is for the admin only', async () => {
-    seedLog();
+    await seedLog();
     for (const who of [cashier, netsi, kitchen]) expect((await del({ all: true, view: 'all' }, who)).body.error).toBe('not_allowed');
     expect((await del({ all: true, view: 'all' }, null)).body.error).toBe('not_authenticated');
-    expect(remaining()).toHaveLength(5);
+    expect(await remaining()).toHaveLength(5);
   });
 
   it('answers invalid_request for an empty id list, a bad view, or `all` that is not true', async () => {
-    seedLog();
+    await seedLog();
     for (const body of [{ ids: [] }, { all: true, view: 'everything' }, { all: false }, {}, { ids: ['x'] }]) expect((await del(body)).body.error).toBe('invalid_request');
-    expect(remaining()).toHaveLength(5);
+    expect(await remaining()).toHaveLength(5);
   });
 
   it('reports 0 deleted for an id that does not exist', async () => {

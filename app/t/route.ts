@@ -14,8 +14,8 @@ const redirect = (to: string, headers: Record<string, string> = {}): Response =>
  * `origin_table` cookie (the table label and a 4 hour expiry) and goes to the menu. Anything else goes to `/scan`
  * with a reason. Cookie is `Lax`, not `Strict`: the guest arrives from a camera app, which is another site.
  */
-export function GET(req: Request): Response {
-  const app = getAppContext();
+export async function GET(req: Request): Promise<Response> {
+  const app = await getAppContext();
   const url = new URL(req.url);
   const table = cleanTableLabel(url.searchParams.get('table'));
   const key = url.searchParams.get('key');
@@ -24,13 +24,13 @@ export function GET(req: Request): Response {
 
   // A wrong key counts against the address (when known); a right one does not.
   const ip = clientIp(app, req);
-  const gate = ip ? beginAttempt(app.db, [{ key: `scan:${ip}`, limit: SCAN_KEY_IP_LIMIT }], app.now()) : null;
+  const gate = ip ? await beginAttempt(app.db, [{ key: `scan:${ip}`, limit: SCAN_KEY_IP_LIMIT }], app.now()) : null;
   if (gate?.locked) return redirect('/scan?problem=wait');
 
-  if (!scanKeyMatches(app.db, key)) return redirect('/scan?problem=key');
-  if (gate && !gate.locked) releaseAttempts(app.db, gate.attemptIds);
+  if (!await scanKeyMatches(app.db, key)) return redirect('/scan?problem=key');
+  if (gate && !gate.locked) await releaseAttempts(app.db, gate.attemptIds);
 
-  const value = signTableCookie(app.db, table, app.now());
+  const value = await signTableCookie(app.db, table, app.now());
   if (value === null) return redirect('/scan?problem=key');
   const cookie = `${TABLE_COOKIE}=${value}; Path=/; HttpOnly; SameSite=Lax; Max-Age=${TABLE_SESSION_SECONDS}${app.config.secureCookies ? '; Secure' : ''}`;
   return redirect('/menu', { 'Set-Cookie': cookie });

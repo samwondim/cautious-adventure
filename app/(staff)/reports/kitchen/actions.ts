@@ -16,8 +16,8 @@ export async function removeKitchenLine(id: number): Promise<ActionResult> {
   if (!access.ok) return access.result;
   const parsed = logId.safeParse(id);
   if (!parsed.success) return failure('invalid_request');
-  const result = await runDomain(() => {
-    removeKdsLogLine(getAppContext(), parsed.data);
+  const result = await runDomain(async () => {
+    await removeKdsLogLine(await getAppContext(), parsed.data);
     return {};
   });
   if (result.ok) revalidatePath('/reports/kitchen');

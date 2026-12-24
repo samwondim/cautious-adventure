@@ -18,6 +18,6 @@ export default async function KitchenReportPage({ searchParams }: { searchParams
 
   const app = await pageAppContext();
   const { range, error } = resolveRange({ start: param(query.start), end: param(query.end) }, app.now());
-  const report = kitchenReport(app, access.staff, range, { onlyDifferences: show === 'diff', page: Number(param(query.page)) || 1 });
+  const report = await kitchenReport(app, access.staff, range, { onlyDifferences: show === 'diff', page: Number(param(query.page)) || 1 });
   return <KitchenReportView report={report} error={error} />;
 }

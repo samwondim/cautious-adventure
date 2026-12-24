@@ -40,6 +40,7 @@ import { export_csv } from './export_csv';
 import { backup_download } from './backup_download';
 import { reset } from './reset';
 import type { LegacyEndpoint, LegacyMethod } from './types';
+import { errorMessage } from '../errors';
 
 export const endpoints: Readonly<Record<string, LegacyEndpoint>> = {
   login,
@@ -91,7 +92,7 @@ export async function dispatchLegacy(app: AppContext, req: Request, name: string
   try {
     return await handler({ app, req, endpoint: name });
   } catch (err) {
-    console.error(`legacy endpoint ${name} failed:`, err instanceof Error ? err.message : 'unknown error');
+    console.error(`legacy endpoint ${name} failed:`, errorMessage(err));
     return jsonError('server_error');
   }
 }

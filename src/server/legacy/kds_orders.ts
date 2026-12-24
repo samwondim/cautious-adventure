@@ -4,9 +4,9 @@ import { listKitchenOrders } from '../domain/kds';
 import type { LegacyEndpoint } from './types';
 
 export const kds_orders: LegacyEndpoint = {
-  GET(call) {
-    const auth = requireStaff(call, ['admin', 'cashier', 'kitchen']);
+  async GET(call) {
+    const auth = await requireStaff(call, ['admin', 'cashier', 'kitchen']);
     if (!auth.ok) return auth.response;
-    return json({ ok: true, orders: listKitchenOrders(call.app) });
+    return json({ ok: true, orders: await listKitchenOrders(call.app) });
   },
 };

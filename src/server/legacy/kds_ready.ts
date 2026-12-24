@@ -13,7 +13,7 @@ const body = z.union([z.object({ order_item_id: id, ready: flag }), z.object({ o
 
 export const kds_ready: LegacyEndpoint = {
   async POST(call) {
-    const auth = requireStaff(call, ['admin', 'cashier', 'kitchen']);
+    const auth = await requireStaff(call, ['admin', 'cashier', 'kitchen']);
     if (!auth.ok) return auth.response;
     const parsed = await parseJson(call, body);
     if (!parsed.ok) return parsed.response;

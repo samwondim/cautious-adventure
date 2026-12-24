@@ -6,6 +6,7 @@
  */
 import type { AppContext } from '../context';
 import { appendAutolog } from './autolog';
+import { errorMessage } from '../errors';
 
 export interface OrderClosedEvent {
   orderId: number;
@@ -15,10 +16,10 @@ export interface OrderClosedEvent {
   staffName: string;
 }
 
-export function onOrderClosed(app: AppContext, event: OrderClosedEvent): void {
+export async function onOrderClosed(app: AppContext, event: OrderClosedEvent): Promise<void> {
   try {
-    appendAutolog(app, event);
+    await appendAutolog(app, event);
   } catch (err) {
-    console.error(`auto-log failed for order ${event.orderId}:`, err instanceof Error ? err.message : 'unknown error');
+    console.error(`auto-log failed for order ${event.orderId}:`, errorMessage(err));
   }
 }

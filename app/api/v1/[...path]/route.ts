@@ -9,7 +9,7 @@ type RouteContext = { params: Promise<{ path: string[] }> };
 
 async function handle(req: Request, { params }: RouteContext): Promise<Response> {
   const { path } = await params;
-  return dispatchV1(getAppContext(), req, v1Routes, path);
+  return dispatchV1(await getAppContext(), req, v1Routes, path);
 }
 
 export { handle as GET, handle as POST, handle as PUT, handle as PATCH, handle as DELETE };
