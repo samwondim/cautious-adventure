@@ -9,6 +9,8 @@ next-env.d.ts
 # derived from the snapshot. These hold business data and secrets - never commit.
 data/
 storage/
+# The Postgres data folder of the server stack.
+postgres-data/
 
 # Certificates and the certificate challenge folder on the server (deploy/).
 deploy/letsencrypt/

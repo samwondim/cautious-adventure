@@ -3,6 +3,8 @@
 node_modules
 data
 storage
+# The database folder is private to the postgres container and must not be sent to the build.
+postgres-data
 .claude
 .env*
 *.tsbuildinfo

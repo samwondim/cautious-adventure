@@ -1,15 +1,38 @@
-# Production stack (PORT_PLAN.md phase 9): the app and nginx. Only nginx publishes ports; the app is reached on the
-# private compose network. Copy deploy/server.env.example to .env and fill it in before `docker compose up -d`.
+# Production stack (PORT_PLAN.md phase 9 and 9a): PostgreSQL, the app and nginx. Only nginx publishes ports; the app
+# and the database are reached on the private compose network. Copy deploy/server.env.example to .env and fill it in
+# before `docker compose up -d`.
 services:
+  postgres:
+    # The same major version as the tests run against, and as the pg_dump in the app image (Dockerfile).
+    image: postgres:14
+    restart: unless-stopped
+    environment:
+      POSTGRES_USER: origin
+      POSTGRES_DB: origin
+      POSTGRES_PASSWORD: ${POSTGRES_PASSWORD:?set POSTGRES_PASSWORD in .env}
+      # Read only when the data folder is created. The C locale sorts and compares names as the tests expect.
+      POSTGRES_INITDB_ARGS: --encoding=UTF8 --locale=C
+    volumes:
+      - ./postgres-data:/var/lib/postgresql/data
+    healthcheck:
+      # Over TCP: while the image initialises a new data folder, its temporary server listens on the socket only.
+      test: ["CMD", "pg_isready", "-h", "127.0.0.1", "-U", "origin", "-d", "origin"]
+      interval: 5s
+      timeout: 5s
+      retries: 30
+
   app:
     build: .
     restart: unless-stopped
+    depends_on:
+      postgres:
+        condition: service_healthy
     environment:
+      DATABASE_URL: ${DATABASE_URL:?set DATABASE_URL in .env}
       APP_ORIGIN: https://${DOMAIN:?set DOMAIN in .env}
       # Behind nginx: the per-IP lockout and login_log read the address from X-Forwarded-For (src/server/auth/http.ts).
       TRUST_PROXY: "true"
     volumes:
-      - ./data:/data
       - ./storage:/storage
     healthcheck:
       test: ["CMD", "node", "-e", "fetch('http://127.0.0.1:3000/api/v1/config').then(r => process.exit(r.status < 500 ? 0 : 1)).catch(() => process.exit(1))"]
