@@ -1328,3 +1328,13 @@ Which read listens to what: orders: `orders`, `settings`; completed and recently
 - Tests: `tests/unit/live-gate.test.ts`; the connection passes the numbers; `tests/contract/live.test.ts` (each read's topics, newer numbers after a write, kitchen limited to its topics, a read and the stream agree); `tests/unit/live-screens.test.ts` checks that each screen read follows the same topics as its route. 1,075 tests pass; type check, lint and build pass, and the build left `data/origin.db` untouched.
 - In the browser against a built server on the dev copy: the cashier screen read each of its five endpoints once and opened the stream, with no second round. Two stock toggles of menu item 29 (left as it was) each caused exactly one menu read, about 180 ms later.
 
+
+---
+
+## 24. Phase 9 notes: deployment (2026-12-24)
+
+- Target: an Ubuntu 24.04 VPS with Docker, `docker-compose.yml` (app plus nginx), HTTPS from Let's Encrypt, and the code pulled from GitHub. The owner's choices: Compose layout, a domain name, git pull, and the push of `main` to GitHub (it was already up to date).
+- Files: `Dockerfile` (Node 22, `next build`, runs as `node`, health check on `/api/v1/config`), `.dockerignore`, `docker-compose.yml`, `deploy/nginx/origin.conf.template` (HTTP redirect, certificate challenge, TLS 1.2 and 1.3, HTTP/2, 10 MB body limit, `/api/v1/live` unbuffered with a 120 s read timeout, `X-Forwarded-For` replaced by nginx), `deploy/server.env.example`, `deploy/backup.sh` (snapshot plus a copy of `storage/` to a second disk), and `DEPLOY.md` (the runbook: setup, certificate, import, accounts and secrets, backups, the checklist before the first service day, updates).
+- Data stays out of git: `data/`, `storage/`, `deploy/letsencrypt/`, `deploy/certbot-www/` and `.env` are ignored.
+- **Not verified here:** Docker is not installed on this Mac, so the image has not been built and the compose stack, certificate issue and nginx config have not been run. The Next build and all 1,075 tests pass. The first run on the server is the test.
+- Open for the owner: the domain name, the certificate email, snapshot retention (each snapshot is about 43 MB), and whether the second disk is a second physical disk or another machine.

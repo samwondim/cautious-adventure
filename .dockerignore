@@ -1,0 +1,10 @@
+.git
+.next
+node_modules
+data
+storage
+.claude
+.env*
+*.tsbuildinfo
+next-env.d.ts
+deploy/letsencrypt
