@@ -135,7 +135,9 @@ export const v1Routes: readonly V1Route[] = [
     endpoint: 'clear_request',
     roles: ALL_SCREEN,
     // Idempotent, as the legacy endpoint is: clearing a cleared or unknown request still answers ok.
-    run: ({ app, params }) => void clearRequest(app, params.id!),
+    run: async ({ app, params }) => {
+      await clearRequest(app, params.id!);
+    },
   }),
 
   // ---- menu ----

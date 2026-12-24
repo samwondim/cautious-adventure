@@ -11,7 +11,8 @@ import { closeDb, openDb, schemaOf, writeTransaction } from '../../src/db/client
 import { createTestApp, type TestApp } from '../helpers/app';
 import { query, TEST_DATABASE_URL } from '../helpers/database';
 import { addAndLogin, post, type Person } from '../helpers/people';
-import { addCategory, addMenuItem, addOrder, setSetting } from '../helpers/seed';
+import { addCategory, addMenuItem, addOrder, addRequest, setSetting } from '../helpers/seed';
+import { v1 } from '../helpers/v1';
 
 let app: TestApp;
 let admin: Person, cashier: Person;
@@ -61,6 +62,20 @@ describe('requests that arrive together', () => {
     expect([reset.body.ok, placed.body.ok]).toEqual([true, true]);
     const snapshot = JSON.parse(readFileSync(path.join(app.config.storageDir, 'backups', String(reset.body.snapshot)), 'utf8')) as { tables: { orders: unknown[] } };
     expect(snapshot.tables.orders.length + (await count('SELECT count(*) AS n FROM orders'))).toBe(2);
+  });
+
+  it('are answered only once the row is written', async () => {
+    const id = await addRequest(app, 'bill', '7');
+    let answered = false;
+    let pending: Promise<unknown> | undefined;
+    await app.db.transaction(async (tx) => {
+      await tx.execute(sql`select id from requests where id = ${id} for update`);
+      pending = v1('POST', `requests/${id}/clear`, cashier).then(() => (answered = true));
+      await new Promise((resolve) => setTimeout(resolve, 200));
+      expect(answered).toBe(false);
+    });
+    await pending;
+    expect(await count('SELECT count(*) AS n FROM requests WHERE cleared_at IS NOT NULL')).toBe(1);
   });
 
   it('wait for a writer of another process', async () => {
